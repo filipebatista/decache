@@ -1,0 +1,72 @@
+# XcodeGen spec for the macOS app. Generate the project with:
+#   brew install xcodegen && xcodegen && open Decache.xcodeproj
+#
+# Signing defaults to "Sign to Run Locally" (ad-hoc, identity "-"), so anyone can build without an
+# Apple Developer account. For a Developer ID build, override on the command line, e.g.:
+#   xcodebuild ... CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Developer ID Application" DEVELOPMENT_TEAM=ABCDE12345
+# (the release workflow does this when signing secrets are configured).
+name: Decache
+
+options:
+  bundleIdPrefix: io.github.filipebatista
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    MARKETING_VERSION: "1.0.0-beta"
+    CURRENT_PROJECT_VERSION: "1"
+
+packages:
+  # The Swift package at the repository root (DecacheCore + DecacheAppModel). The generated
+  # Decache.xcodeproj sits next to Package.swift and references it as a local package ("."), so
+  # always open Decache.xcodeproj (opening the folder or Package.swift opens the bare package instead).
+  DecacheKit:
+    path: .
+
+targets:
+  Decache:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: App/Decache
+    dependencies:
+      - package: DecacheKit
+        product: DecacheCore
+      - package: DecacheKit
+        product: DecacheAppModel
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.filipebatista.decache
+        PRODUCT_NAME: Decache
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_FILE: App/Decache/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: App/Decache/Decache.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_APP_SANDBOX: NO
+        # Manual + "-" = ad-hoc "Sign to Run Locally" without a team (Automatic would ask for one).
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        SWIFT_VERSION: "5.0"
+        COMBINE_HIDPI_IMAGES: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: YES
+        DEAD_CODE_STRIPPING: YES
+
+schemes:
+  Decache:
+    build:
+      targets:
+        Decache: all
+    run:
+      config: Debug
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release

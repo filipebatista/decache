@@ -1,0 +1,179 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    env:
+      # Signing/notarization run only when all of these secrets are configured; otherwise the
+      # workflow publishes an unsigned (ad-hoc signed) build.
+      CERT_P12: ${{ secrets.CERT_P12 }}            # base64 of the Developer ID Application .p12
+      CERT_PASSWORD: ${{ secrets.CERT_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      TEAM_ID: ${{ secrets.TEAM_ID }}
+      APP_PASSWORD: ${{ secrets.APP_PASSWORD }}    # app-specific password for notarytool
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version from VERSION file
+        run: |
+          # The tag must be v<VERSION>; change the version with scripts/set-version.sh.
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match VERSION ($VERSION)"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "DMG=Decache-$VERSION.dmg" >> "$GITHUB_ENV"
+
+      - name: Decide on signing
+        run: |
+          if [ -n "$CERT_P12" ] && [ -n "$CERT_PASSWORD" ] && [ -n "$APPLE_ID" ] && [ -n "$TEAM_ID" ] && [ -n "$APP_PASSWORD" ]; then
+            echo "SIGNED=true" >> "$GITHUB_ENV"
+            echo "Developer ID signing + notarization enabled"
+          else
+            echo "SIGNED=false" >> "$GITHUB_ENV"
+            echo "::notice::Signing secrets not set: publishing an unsigned build"
+          fi
+
+      - name: Install tools
+        run: brew install xcodegen create-dmg
+
+      - name: Test package
+        run: swift test
+
+      - name: Generate Xcode project
+        run: xcodegen
+
+      - name: Import signing certificate
+        if: env.SIGNED == 'true'
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+
+      - name: Archive (unsigned)
+        if: env.SIGNED != 'true'
+        run: |
+          xcodebuild -project Decache.xcodeproj -scheme Decache -configuration Release \
+            -archivePath build/Decache.xcarchive -destination 'generic/platform=macOS' \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+            archive
+          mkdir -p build/export
+          cp -R build/Decache.xcarchive/Products/Applications/Decache.app build/export/
+
+      - name: Archive and export (Developer ID)
+        if: env.SIGNED == 'true'
+        run: |
+          xcodebuild -project Decache.xcodeproj -scheme Decache -configuration Release \
+            -archivePath build/Decache.xcarchive -destination 'generic/platform=macOS' \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Developer ID Application" DEVELOPMENT_TEAM="$TEAM_ID" \
+            OTHER_CODE_SIGN_FLAGS="--timestamp" \
+            archive
+          cp ExportOptions.plist "$RUNNER_TEMP/ExportOptions.plist"
+          plutil -replace teamID -string "$TEAM_ID" "$RUNNER_TEMP/ExportOptions.plist"
+          xcodebuild -exportArchive -archivePath build/Decache.xcarchive \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath build/export
+
+      - name: Notarize and staple app
+        if: env.SIGNED == 'true'
+        run: |
+          ditto -c -k --keepParent build/export/Decache.app "$RUNNER_TEMP/Decache.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/Decache.zip" \
+            --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$APP_PASSWORD" --wait
+          xcrun stapler staple build/export/Decache.app
+
+      - name: Build DMG
+        run: |
+          # build/export contains only Decache.app; --app-drop-link adds the Applications shortcut.
+          create-dmg \
+            --volname "Decache" \
+            --window-size 540 360 \
+            --icon-size 100 \
+            --icon "Decache.app" 140 170 \
+            --app-drop-link 400 170 \
+            --hide-extension "Decache.app" \
+            "$DMG" build/export/ \
+          || {
+            echo "::warning::Finder layout failed (headless runner?); retrying without it"
+            rm -f "$DMG" rw.*.dmg
+            # A failed AppleScript step can leave the temporary volume mounted, which breaks the retry.
+            for vol in /Volumes/Decache*; do [ -d "$vol" ] && hdiutil detach "$vol" -force || true; done
+            create-dmg --volname "Decache" --app-drop-link 400 170 --skip-jenkins "$DMG" build/export/
+          }
+
+      - name: Sign, notarize and staple DMG
+        if: env.SIGNED == 'true'
+        run: |
+          codesign --force --timestamp --sign "Developer ID Application" "$DMG"
+          xcrun notarytool submit "$DMG" \
+            --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$APP_PASSWORD" --wait
+          xcrun stapler staple "$DMG"
+
+      - name: Checksum
+        run: |
+          shasum -a 256 "$DMG" | tee "$DMG.sha256"
+          echo "SHA256=$(cut -d' ' -f1 "$DMG.sha256")" >> "$GITHUB_ENV"
+
+      - name: Build command-line tool (universal)
+        run: |
+          swift build -c release --arch arm64 --arch x86_64 --product decache
+          mkdir -p build/cli
+          cp "$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/decache" build/cli/decache
+          lipo -info build/cli/decache
+          if [ "$SIGNED" = "true" ]; then
+            codesign --force --timestamp --options runtime --sign "Developer ID Application" build/cli/decache
+          else
+            codesign --force --sign - build/cli/decache
+          fi
+          CLI_ZIP="decache-$VERSION-macos.zip"
+          (cd build/cli && zip -q "$GITHUB_WORKSPACE/$CLI_ZIP" decache)
+          if [ "$SIGNED" = "true" ]; then
+            # A bare binary can't be stapled; notarization is checked online on first run.
+            xcrun notarytool submit "$CLI_ZIP" \
+              --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$APP_PASSWORD" --wait
+          fi
+          shasum -a 256 "$CLI_ZIP" | tee "$CLI_ZIP.sha256"
+          echo "CLI_ZIP=$CLI_ZIP" >> "$GITHUB_ENV"
+          echo "CLI_SHA256=$(cut -d' ' -f1 "$CLI_ZIP.sha256")" >> "$GITHUB_ENV"
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          # Versions with a suffix such as -beta are published as pre-releases.
+          prerelease: ${{ contains(env.VERSION, '-') }}
+          files: |
+            ${{ env.DMG }}
+            ${{ env.DMG }}.sha256
+            ${{ env.CLI_ZIP }}
+            ${{ env.CLI_ZIP }}.sha256
+          body: |
+            Decache ${{ env.VERSION }}
+
+            App (DMG) SHA-256: `${{ env.SHA256 }}`
+            Command-line tool (`${{ env.CLI_ZIP }}`) SHA-256: `${{ env.CLI_SHA256 }}`
+            ${{ env.SIGNED == 'true' && 'Signed with Developer ID and notarized.' || 'Unsigned build: on first launch open System Settings → Privacy & Security → Open Anyway.' }}
+
+      - name: Print DMG checksum
+        run: |
+          echo "DMG sha256 (use it in Homebrew/decache.rb): $SHA256"
+          echo "CLI sha256 (use it in Homebrew/decache-cli.rb): $CLI_SHA256"
+
+      - name: Clean up keychain
+        if: always() && env.SIGNED == 'true'
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true

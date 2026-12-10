@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["v*"]
+  pull_request:
+
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: Version copies match VERSION
+        run: scripts/set-version.sh --check
+      - name: Test
+        run: swift test
+
+  linux:
+    runs-on: ubuntu-latest
+    container: swift:6.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install git (used by the worktree tests)
+        run: apt-get update && apt-get install -y --no-install-recommends git && git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Test
+        run: swift test
+
+  app:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen
+      - name: Build Decache.app
+        run: |
+          set -o pipefail
+          xcodebuild -project Decache.xcodeproj -scheme Decache -configuration Release \
+            -destination 'generic/platform=macOS' -derivedDataPath build/dd \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+            build 2>&1 | tee xcodebuild.log | grep -E 'error:|warning:|BUILD (SUCCEEDED|FAILED)' | head -200
+      - name: Package app
+        run: |
+          APP=$(find build/dd/Build/Products/Release -maxdepth 1 -name 'Decache.app' | head -1)
+          ditto -c -k --keepParent "$APP" Decache-app.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Decache-app
+          path: Decache-app.zip
+          retention-days: 7
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: xcodebuild.log

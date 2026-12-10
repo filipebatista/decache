@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Decache — free up space taken by developer tools on your Mac</title>
+  <meta name="description" content="Decache finds the gigabytes that Gradle, IDEs, Kotlin/Native, Xcode, emulators, simulators and Docker leave behind on your Mac, and removes only what you choose.">
+  <meta property="og:title" content="Decache">
+  <meta property="og:description" content="Get back the gigabytes your dev tools leave behind. A macOS app for Android, Kotlin Multiplatform and iOS developers.">
+  <meta property="og:image" content="https://filipebatista.github.io/decache/assets/icon-512.png">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="preload" href="assets/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <style>
+    /* Fonts are served with the site (SIL Open Font License, see assets/fonts). */
+    @font-face { font-family: "Schibsted Grotesk"; font-style: normal; font-weight: 400 900; font-display: swap;
+      src: url(assets/fonts/schibsted-grotesk-latin-wght-normal.woff2) format("woff2");
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+    @font-face { font-family: "Schibsted Grotesk"; font-style: normal; font-weight: 400 900; font-display: swap;
+      src: url(assets/fonts/schibsted-grotesk-latin-ext-wght-normal.woff2) format("woff2");
+      unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+    @font-face { font-family: "JetBrains Mono"; font-style: normal; font-weight: 400; font-display: swap;
+      src: url(assets/fonts/jetbrains-mono-latin-400-normal.woff2) format("woff2"); }
+    @font-face { font-family: "JetBrains Mono"; font-style: normal; font-weight: 500; font-display: swap;
+      src: url(assets/fonts/jetbrains-mono-latin-500-normal.woff2) format("woff2"); }
+
+    :root {
+      --mineral: #E8ECEF;     /* page */
+      --mineral-2: #DCE2E7;   /* quiet surfaces */
+      --ink: #1C2631;         /* text, tile */
+      --ink-2: #4A5866;       /* secondary text */
+      --violet: #4B5BFF;
+      --periwinkle: #8FA0FF;
+      --cyan: #14C8E0;
+      --blue: #2E7BF0;
+      --accent: #3355FF; /* actions, "removable" */
+      --rule: #C5CDD4;
+      --sans: "Schibsted Grotesk", system-ui, sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, monospace;
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0; background: var(--mineral); color: var(--ink);
+      font: 400 17px/1.55 var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    a:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+    code, .path { font-family: var(--mono); font-size: 0.86em; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+    /* header */
+    .top { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; color: var(--ink); text-decoration: none; letter-spacing: -0.01em; }
+    .brand img { width: 34px; height: 34px; }
+    .top nav { display: flex; gap: 22px; font-size: 15px; }
+    .top nav a { color: var(--ink-2); text-decoration: none; }
+    .top nav a:hover { color: var(--ink); }
+
+    /* hero */
+    .hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 56px; align-items: center; padding: 40px 0 88px; }
+    h1 {
+      font-weight: 800; font-size: clamp(40px, 5.6vw, 68px); line-height: 1.02; letter-spacing: -0.035em;
+      margin: 0 0 22px; max-width: 13ch;
+    }
+    .lede { font-size: 19px; color: var(--ink-2); max-width: 38em; margin: 0 0 30px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .btn {
+      display: inline-block; padding: 13px 20px; border-radius: 10px; font-weight: 700; font-size: 16px;
+      text-decoration: none; border: 2px solid var(--ink);
+    }
+    .btn.primary { background: var(--ink); color: var(--mineral); }
+    .btn.primary:hover { background: #2A3A4B; border-color: #2A3A4B; }
+    .btn.plain { color: var(--ink); }
+    .btn.plain:hover { background: var(--mineral-2); }
+    .fine { font-size: 14px; color: var(--ink-2); margin-top: 14px; }
+
+    /* the strata column: the page's one bold element */
+    .strata { position: relative; margin: 0; min-width: 0; }
+    .strata-caption { display: flex; justify-content: space-between; font-size: 14px; color: var(--ink-2); margin-bottom: 10px; }
+    .column { position: relative; border-radius: 18px; overflow: hidden; background: var(--ink); padding: 10px; }
+    .layer {
+      position: relative; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      padding: 0 14px; border-radius: 8px; margin-bottom: 6px; color: var(--ink);
+      font-size: 14px; min-height: 30px;
+      background: var(--c);
+      transition: background-color .5s ease, color .5s ease, box-shadow .5s ease;
+    }
+    .layer:last-child { margin-bottom: 0; }
+    .layer b { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .layer span { white-space: nowrap; }
+    .layer.keep b::after { content: " (kept)"; font-weight: 400; }
+    /* removed state: the layer becomes an outline with hatching */
+    .layer.go.cleared {
+      /* keeps a trace of the layer's own colour, so the column still reads as strata */
+      background:
+        repeating-linear-gradient(-45deg, color-mix(in srgb, var(--c) 38%, transparent) 0 5px, transparent 5px 11px),
+        color-mix(in srgb, var(--c) 14%, var(--ink));
+      box-shadow: inset 0 0 0 2px var(--accent);
+      color: #FFFFFF; text-shadow: 0 1px 2px rgba(15,22,30,.8);
+    }
+    .layer.go.cleared span::before { content: "frees "; font-weight: 400; color: #B9C6FF; }
+    @media (max-width: 520px) { .layer.go.cleared span::before { content: none; } }
+    .scanline {
+      position: absolute; left: 0; right: 0; height: 3px; top: 0; background: var(--accent);
+      box-shadow: 0 0 18px 4px rgba(51,85,255,.55); opacity: 0; pointer-events: none;
+    }
+    .scanline.run { animation: sweep 2.6s cubic-bezier(.45,.05,.4,1) .5s forwards; }
+    @keyframes sweep { 0% { top: 0; opacity: 1; } 92% { opacity: 1; } 100% { top: 100%; opacity: 0; } }
+    .total { display: flex; justify-content: space-between; align-items: baseline; margin-top: 14px; font-size: 15px; color: var(--ink-2); }
+    .total strong { font-size: 30px; color: var(--ink); letter-spacing: -0.02em; }
+    .replay { font: inherit; font-size: 14px; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+
+    /* sections */
+    section { padding: 72px 0; border-top: 1px solid var(--rule); }
+    h2 { font-weight: 800; font-size: clamp(28px, 3.4vw, 40px); letter-spacing: -0.025em; line-height: 1.1; margin: 0 0 14px; max-width: 22ch; }
+    .intro { color: var(--ink-2); max-width: 40em; margin: 0 0 36px; }
+
+    .finds { display: grid; grid-template-columns: 1fr 1fr; column-gap: 56px; margin: 0; padding: 0; list-style: none; }
+    .finds li { padding: 16px 0; border-bottom: 1px solid var(--rule); display: grid; grid-template-columns: 14px 1fr; column-gap: 14px; }
+    .finds li::before { content: ""; width: 14px; height: 14px; border-radius: 3px; background: var(--c, var(--blue)); margin-top: 5px; }
+    .finds h3 { margin: 0; font-size: 17px; font-weight: 700; }
+    .finds p { margin: 2px 0 0; color: var(--ink-2); font-size: 15px; }
+    .finds .path { color: var(--ink); }
+
+    .safety { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 56px; }
+    .safety dl { margin: 0; }
+    .safety dt { font-weight: 700; margin-top: 22px; }
+    .safety dt:first-child { margin-top: 0; }
+    .safety dd { margin: 4px 0 0; color: var(--ink-2); }
+
+    /* macOS menu mock */
+    .menubar-demo { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 56px; align-items: start; }
+    .desk { background: linear-gradient(160deg, #4B5BFF, #14C8E0); border-radius: 16px; padding: 0 0 28px; overflow: hidden; }
+    .bar { display: flex; justify-content: flex-end; align-items: center; gap: 16px; height: 30px; padding: 0 14px; background: rgba(232,236,239,.55); backdrop-filter: blur(12px); font-size: 13px; color: var(--ink); }
+    .bar .me { display: flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 5px; background: rgba(28,38,49,.14); font-weight: 500; }
+    .bar .me svg { width: 15px; height: 15px; }
+    .menu {
+      margin: 4px 14px 0 auto; width: 300px; background: rgba(240,243,245,.94); border-radius: 10px;
+      box-shadow: 0 0 0 .5px rgba(0,0,0,.25), 0 12px 30px rgba(10,20,30,.35); padding: 5px; font-size: 13.5px;
+    }
+    .menu div { padding: 4px 10px; border-radius: 5px; display: flex; justify-content: space-between; }
+    .menu .dim { color: #6B7682; }
+    .menu .on { background: var(--accent); color: #fff; }
+    .menu .on kbd { color: #DCE2FF; }
+    .menu hr { border: 0; border-top: 1px solid rgba(28,38,49,.14); margin: 5px 8px; }
+    .menu kbd { font: inherit; color: #6B7682; }
+    .menu .check::before { content: "✓"; position: absolute; margin-left: -14px; }
+    .menu .check { padding-left: 24px; position: relative; }
+    .menu .uncheck { padding-left: 24px; }
+
+    /* install */
+    .install { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px; }
+    .install h3 { font-size: 18px; margin: 0 0 8px; }
+    .install p { margin: 0 0 12px; color: var(--ink-2); font-size: 15px; }
+    pre { margin: 0; background: var(--ink); color: #DCE2E7; border-radius: 10px; padding: 14px 16px; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 13.5px/1.6 var(--mono); }
+    .note { margin-top: 36px; padding: 16px 18px; border-left: 4px solid var(--violet); background: var(--mineral-2); border-radius: 0 8px 8px 0; color: var(--ink-2); font-size: 15px; max-width: 46em; }
+    .note strong { color: var(--ink); }
+    .note p { margin: 0 0 10px; }
+    .note p:last-child { margin: 0; }
+    .note ol { margin: 0 0 10px; padding-left: 22px; }
+    .cli { margin-top: 40px; max-width: 46em; }
+    .cli h3 { font-size: 18px; margin: 0 0 8px; }
+    .cli p { margin: 0 0 12px; color: var(--ink-2); font-size: 15px; }
+
+    footer { border-top: 1px solid var(--rule); padding: 32px 0 48px; color: var(--ink-2); font-size: 14px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+
+    @media (max-width: 880px) {
+      .hero, .safety, .menubar-demo { grid-template-columns: minmax(0, 1fr); gap: 40px; }
+      .finds { grid-template-columns: minmax(0, 1fr); }
+      .install { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+      .menu { margin-right: auto; }
+    }
+    @media (max-width: 520px) {
+      body { font-size: 16px; }
+      .top nav a:not(:last-child) { display: none; }
+      .layer { font-size: 13px; padding: 0 10px; }
+      .layer .why { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .scanline.run { animation: none; }
+      .layer { transition: none; }
+    }
+      .shots figure { margin: 0 0 28px; }
+    .shots img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid rgba(127,127,127,.25); }
+    .shots figcaption { margin-top: 10px; font-size: 14px; color: #6b7785; }
+    .shots-pair { display: grid; grid-template-columns: minmax(0,1.4fr) minmax(0,1fr); gap: 24px; align-items: start; }
+    @media (max-width: 760px) { .shots-pair { grid-template-columns: minmax(0,1fr); } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="./"><img src="assets/icon.svg" alt="">Decache</a>
+      <nav aria-label="Main">
+        <a href="#finds">What it finds</a>
+        <a href="#install">Install</a>
+        <a href="https://github.com/filipebatista/decache">GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <div class="hero">
+        <div>
+          <h1>Get back the gigabytes your dev tools leave behind.</h1>
+          <p class="lede">
+            Decache finds old Gradle caches, unpacked IDEs, Kotlin/Native toolchains, stale build folders,
+            emulators, simulators and Docker build cache on your Mac. It shows you all of it, explains why,
+            and removes only what you tick.
+          </p>
+          <div class="actions">
+            <a class="btn primary" href="https://github.com/filipebatista/decache/releases/latest">Download for macOS</a>
+            <a class="btn plain" href="https://github.com/filipebatista/decache">Source on GitHub</a>
+          </div>
+          <p class="fine">Free and open source. Needs macOS 14 or later.</p>
+        </div>
+
+        <figure class="strata" aria-labelledby="strata-label">
+          <div class="strata-caption">
+            <span id="strata-label">A real scan of an Android and KMP developer's Mac</span>
+          </div>
+          <div class="column" id="column">
+            <div class="scanline" id="scanline"></div>
+            <div class="layer go"   style="--c:#8FA0FF; min-height:92px"><b>Docker build cache</b><span>21.4 GB</span></div>
+            <div class="layer go"   style="--c:#4B5BFF; min-height:52px"><b>ideaIC-2025.2.6, two unpacked copies</b><span>7.0 GB</span></div>
+            <div class="layer keep" style="--c:#D5DDE6; min-height:40px"><b>idea-2026.2.3</b><span>4.2 GB</span></div>
+            <div class="layer go"   style="--c:#14C8E0; min-height:46px"><b>Kotlin/Native 2.0.21 to 2.2.21</b><span>5.7 GB</span></div>
+            <div class="layer go"   style="--c:#7FE3F0; min-height:45px"><b class="path">kmp-firebase-sample/kotlin-library/build</b><span>5.5 GB</span></div>
+            <div class="layer go"   style="--c:#4B5BFF; min-height:34px"><b>npm, uv, pip, CocoaPods, Homebrew</b><span>3.5 GB</span></div>
+            <div class="layer go"   style="--c:#2E7BF0; min-height:30px"><b>Xcode DerivedData</b><span>1.3 GB</span></div>
+            <div class="layer keep" style="--c:#D5DDE6; min-height:30px"><b class="path">Vinylith/composeApp/build</b><span>1.0 GB</span></div>
+          </div>
+          <div class="total">
+            <span>Can be freed <strong id="total">44.4 GB</strong></span>
+            <button class="replay" id="replay" type="button">Scan again</button>
+          </div>
+        </figure>
+      </div>
+
+      <section id="finds">
+        <h2>What it finds</h2>
+        <p class="intro">Eleven places where Android, Kotlin Multiplatform and iOS work piles up. Each one has its own rule for what is safe to remove, and the newest or active things are always kept.</p>
+        <ul class="finds">
+          <li style="--c:var(--violet)"><div><h3>IDEs unpacked by Gradle</h3><p>Copies of IntelliJ and Android Studio unpacked for plugin builds and the plugin verifier, in <span class="path">~/.gradle/caches</span>. Keeps the two most recently used versions.</p></div></li>
+          <li style="--c:var(--violet)"><div><h3>Unused Gradle versions</h3><p>Caches and wrapper downloads for Gradle versions that none of your projects use any more.</p></div></li>
+          <li style="--c:var(--cyan)"><div><h3>Kotlin/Native toolchains</h3><p>Old toolchains in <span class="path">~/.konan</span> and their copies in Gradle's cache. Keeps the newest two.</p></div></li>
+          <li style="--c:var(--cyan)"><div><h3>JetBrains caches</h3><p>Caches and logs of IDE versions you've moved on from, plus Toolbox rollback copies and installer downloads.</p></div></li>
+          <li style="--c:var(--blue)"><div><h3>Git worktrees</h3><p>Linked worktrees that are merged or pushed, have no uncommitted work and haven't been touched for a week.</p></div></li>
+          <li style="--c:var(--blue)"><div><h3>Project build output</h3><p><span class="path">build</span>, <span class="path">.gradle</span>, <span class="path">.kotlin</span>, <span class="path">target</span> and <span class="path">.cxx</span> in projects you haven't worked on for a month.</p></div></li>
+          <li style="--c:var(--periwinkle)"><div><h3>Package manager caches</h3><p>npm, uv, pip and CocoaPods download caches, and old Homebrew downloads.</p></div></li>
+          <li style="--c:var(--periwinkle)"><div><h3>Xcode</h3><p>Old DerivedData, old iOS DeviceSupport files and simulators whose runtime is gone.</p></div></li>
+          <li style="--c:var(--ink-2)"><div><h3>Android emulators</h3><p>Emulators you haven't started in months, and system images no emulator uses. Running ones are never touched.</p></div></li>
+          <li style="--c:var(--ink-2)"><div><h3>iOS simulators</h3><p>Simulators that were never booted, haven't been booted in months, or lost their runtime.</p></div></li>
+          <li style="--c:var(--accent)"><div><h3>Docker</h3><p>Build cache and untagged images, or every unused image if you ask for it. Volumes are never touched.</p></div></li>
+        </ul>
+      </section>
+
+      <section>
+        <div class="safety">
+          <div>
+            <h2>Nothing goes until you say so</h2>
+            <p class="intro">A scan only reads. You review the list, tick what goes and confirm. Plain caches start ticked; anything that could cost you work starts unticked and is marked in red.</p>
+          </div>
+          <dl>
+            <dt>Move to the Trash or delete</dt>
+            <dd>Choose per section. Items in the Trash can be put back; space is freed when you empty it.</dd>
+            <dt>Your work is protected</dt>
+            <dd>Worktrees with uncommitted changes or unpushed commits are kept. A detached worktree's commit is saved on a backup branch before it goes.</dd>
+            <dt>It waits for Gradle</dt>
+            <dd>While a Gradle or Kotlin daemon is running, Gradle's caches stay locked until you stop it.</dd>
+            <dt>Checked again before removal</dt>
+            <dd>Every item is re-checked right before it's removed, and anything that changed since the scan is skipped. Each run is written to a log.</dd>
+          </dl>
+        </div>
+      </section>
+
+      <section>
+        <div class="menubar-demo">
+          <div>
+            <h2>One click away, in the menu bar</h2>
+            <p class="intro">Decache keeps running in the menu bar after you close its window, with or without a Dock icon. The icon changes when you're low on space, and it can show how much is free.</p>
+            <p class="intro">Quick Clean removes only plain caches and build output, and always asks first.</p>
+          </div>
+          <div class="desk" role="img" aria-label="The Decache menu in the macOS menu bar, showing free space, the last scan and its actions">
+            <div class="bar">
+              <span class="me">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="4" width="13" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="11.5" cy="8" r="1" fill="currentColor"/></svg>
+                46 GB
+              </span>
+              <span>Sun 6 Dec 10:41</span>
+            </div>
+            <div class="menu" aria-hidden="true">
+              <div class="dim">46.2 GB free</div>
+              <div class="dim">31.4 GB can be freed, scanned 2 h ago</div>
+              <hr>
+              <div>Scan Now <kbd>⌘R</kbd></div>
+              <div class="on">Review &amp; Clean…</div>
+              <div>Quick Clean (12.3 GB)…</div>
+              <div>Stop Gradle Daemons</div>
+              <hr>
+              <div class="uncheck">Show in Dock</div>
+              <div class="check">Show Free Space in Menu Bar</div>
+              <div class="check">Launch at Login</div>
+              <hr>
+              <div>Settings…</div>
+              <div>Open Log</div>
+              <hr>
+              <div>Quit Decache <kbd>⌘Q</kbd></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="screenshots" class="shots">
+        <h2>See what it shows before anything is removed</h2>
+        <p class="intro">Screenshots from Decache's demo mode, with sample data. Nothing is scanned or removed in that mode.</p>
+        <figure>
+          <img src="screenshots/results.jpg" width="940" height="660" loading="lazy" alt="Results grouped by section, cleanable items first, with kept items folded under Show N kept">
+          <figcaption>Cleanable items come first. Kept items stay out of the way until you open them.</figcaption>
+        </figure>
+        <div class="shots-pair">
+          <figure>
+            <img src="screenshots/clean-confirmation.jpg" width="940" height="660" loading="lazy" alt="Confirmation sheet: Delete 49.2 GB, 16 items, cannot be undone">
+            <figcaption>Nothing is deleted until you confirm.</figcaption>
+          </figure>
+          <figure>
+            <img src="screenshots/settings.jpg" width="560" height="608" loading="lazy" alt="Settings window, General tab: Trash or delete right away, low-space warning, menu bar options">
+            <figcaption>Choose Trash or delete right away.</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="install">
+        <h2>Install</h2>
+        <p class="intro">Pick whichever suits you. The app and the command-line tool share the same engine.</p>
+        <div class="install">
+          <div>
+            <h3>Download</h3>
+            <p>Get the DMG from the <a href="https://github.com/filipebatista/decache/releases/latest">latest release</a>, open it and drag Decache to Applications.</p>
+          </div>
+          <div>
+            <h3>Homebrew</h3>
+            <p>Installs the app and the <code>decache</code> command.</p>
+            <pre>brew install --cask filipebatista/tap/decache</pre>
+          </div>
+          <div>
+            <h3>From source</h3>
+            <p>Needs Xcode 16.</p>
+            <pre>git clone https://github.com/filipebatista/decache
+cd decache
+brew install xcodegen &amp;&amp; xcodegen
+open Decache.xcodeproj</pre>
+          </div>
+        </div>
+        <div class="note"><p><strong>First launch.</strong> Decache isn't notarised by Apple yet, so macOS blocks it the first time. On macOS 15 or later, Control-click ▸ Open no longer works:</p>
+          <ol>
+            <li>Open Decache and click Done on the "can't be verified" message.</li>
+            <li>Go to System Settings, Privacy &amp; Security, scroll to the Decache message and click Open Anyway.</li>
+            <li>Confirm with your password within about an hour.</li>
+          </ol>
+          <p>If macOS says the app is "damaged", run <code>xattr -dr com.apple.quarantine /Applications/Decache.app</code> in Terminal. This only affects Decache.</p></div>
+        <div class="cli">
+          <h3>Prefer the terminal?</h3>
+          <p>The <code>decache</code> command uses the same engine and comes with the Homebrew app install, or on its own as below. It only lists what it would remove until you add <code>--apply</code>.</p>
+          <pre>brew install filipebatista/tap/decache-cli
+decache
+decache --apply --trash</pre>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <span>Decache by <a href="https://github.com/filipebatista">Filipe Baptista</a>.</span>
+      <span>Open source under the <a href="https://github.com/filipebatista/decache/blob/main/LICENSE">Apache License 2.0</a>.</span>
+    </footer>
+  </div>
+
+  <script>
+    // One orchestrated moment: the scan line sweeps the column and removable layers clear as it passes.
+    (function () {
+      const column = document.getElementById('column');
+      const line = document.getElementById('scanline');
+      const layers = Array.from(column.querySelectorAll('.layer'));
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const timers = [];
+
+      function run() {
+        timers.splice(0).forEach(clearTimeout);
+        layers.forEach(l => l.classList.remove('cleared'));
+        if (reduce) { layers.forEach(l => l.classList.add('cleared')); return; }
+        line.classList.remove('run'); void line.offsetWidth; line.classList.add('run');
+        const height = column.clientHeight, start = 500, duration = 2600;
+        layers.forEach(l => {
+          const mid = (l.offsetTop + l.offsetHeight / 2) / height;
+          timers.push(setTimeout(() => l.classList.add('cleared'), start + duration * Math.min(1, mid * 0.95)));
+        });
+      }
+      document.getElementById('replay').addEventListener('click', run);
+      run();
+    })();
+  </script>
+</body>
+</html>
