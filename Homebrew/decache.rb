@@ -10,8 +10,8 @@ cask "decache" do
   desc "Disk cleaner for Android, Kotlin Multiplatform and iOS developers"
   homepage "https://github.com/filipebatista/decache"
 
-  depends_on macos: ">= :sonoma"
   depends_on formula: "filipebatista/tap/decache-cli"
+  depends_on macos: :sonoma
 
   app "Decache.app"
 

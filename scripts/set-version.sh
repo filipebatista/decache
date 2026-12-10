@@ -20,6 +20,7 @@ if [ "$1" = "--check" ]; then
   for f in Homebrew/decache.rb Homebrew/decache-cli.rb; do
     grep -q "^  version \"$V\"" "$f" || { echo "$f does not say $V" >&2; status=1; }
   done
+  grep -q "/v$V/decache-$V-macos\.zip" Homebrew/decache-cli.rb || { echo "Homebrew/decache-cli.rb url does not say $V" >&2; status=1; }
   [ $status -eq 0 ] && echo "All version copies say $V."
   exit $status
 fi
@@ -33,6 +34,7 @@ fi
 printf '%s\n' "$NEW" > VERSION
 perl -pi -e "s/MARKETING_VERSION: \"[^\"]*\"/MARKETING_VERSION: \"$NEW\"/" project.yml
 perl -pi -e "s/^  version \"[^\"]*\"/  version \"$NEW\"/" Homebrew/decache.rb Homebrew/decache-cli.rb
+perl -pi -e "s|/v[^/]+/decache-[^/]+-macos\.zip|/v$NEW/decache-$NEW-macos.zip|" Homebrew/decache-cli.rb
 
 echo "Version set to $NEW in VERSION, project.yml and Homebrew/."
 echo "Commit those files, then tag v$NEW."

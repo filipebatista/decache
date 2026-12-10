@@ -18,6 +18,8 @@ jobs:
       APPLE_ID: ${{ secrets.APPLE_ID }}
       TEAM_ID: ${{ secrets.TEAM_ID }}
       APP_PASSWORD: ${{ secrets.APP_PASSWORD }}    # app-specific password for notarytool
+      # Optional PAT (Contents: Read & write on filipebatista/homebrew-tap) to auto-update the tap.
+      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
@@ -173,6 +175,50 @@ jobs:
         run: |
           echo "DMG sha256 (use it in Homebrew/decache.rb): $SHA256"
           echo "CLI sha256 (use it in Homebrew/decache-cli.rb): $CLI_SHA256"
+
+      - name: Skip Homebrew tap update (token not set)
+        if: env.HOMEBREW_TAP_TOKEN == ''
+        run: |
+          echo "::notice::HOMEBREW_TAP_TOKEN not set: skipping filipebatista/homebrew-tap update"
+
+      - name: Check out Homebrew tap
+        if: env.HOMEBREW_TAP_TOKEN != ''
+        uses: actions/checkout@v4
+        with:
+          repository: filipebatista/homebrew-tap
+          token: ${{ env.HOMEBREW_TAP_TOKEN }}
+          path: tap
+
+      - name: Update Homebrew tap
+        if: env.HOMEBREW_TAP_TOKEN != ''
+        run: |
+          mkdir -p tap/Casks tap/Formula
+          cp Homebrew/decache.rb tap/Casks/decache.rb
+          cp Homebrew/decache-cli.rb tap/Formula/decache-cli.rb
+
+          VERSION="$VERSION" SHA256="$SHA256" perl -pi -e '
+            s/^  version "[^"]*"/  version "$ENV{VERSION}"/;
+            s/^  sha256 "[^"]*"/  sha256 "$ENV{SHA256}"/;
+          ' tap/Casks/decache.rb
+
+          VERSION="$VERSION" CLI_SHA256="$CLI_SHA256" perl -pi -e '
+            s|/v[^/]+/decache-[^/]+-macos\.zip|/v$ENV{VERSION}/decache-$ENV{VERSION}-macos.zip|;
+            s/^  version "[^"]*"/  version "$ENV{VERSION}"/;
+            s/^  sha256 "[^"]*"/  sha256 "$ENV{CLI_SHA256}"/;
+          ' tap/Formula/decache-cli.rb
+
+          ruby -c tap/Casks/decache.rb tap/Formula/decache-cli.rb
+
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/decache.rb Formula/decache-cli.rb
+          if git diff --cached --quiet; then
+            echo "Homebrew tap already up to date for v$VERSION"
+          else
+            git commit -m "decache $VERSION"
+            git push
+          fi
 
       - name: Clean up keychain
         if: always() && env.SIGNED == 'true'
