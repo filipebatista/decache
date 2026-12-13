@@ -83,6 +83,11 @@ Tests: `swift test`.
 
 ```sh
 brew install --cask filipebatista/tap/decache-cli   # command only; or from source: make install
+```
+
+If macOS blocks `decache` the first time, run `xattr -dr com.apple.quarantine "$(which decache)"`, or allow it under System Settings → Privacy & Security → Open Anyway.
+
+```sh
 decache            # lists what it would remove
 decache --apply    # removes it (add --trash to use the Trash)
 ```
