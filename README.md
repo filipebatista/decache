@@ -82,7 +82,7 @@ Tests: `swift test`.
 ## Command line
 
 ```sh
-brew install filipebatista/tap/decache-cli   # command only; or from source: make install
+brew install --cask filipebatista/tap/decache-cli   # command only; or from source: make install
 decache            # lists what it would remove
 decache --apply    # removes it (add --trash to use the Trash)
 ```
