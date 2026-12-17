@@ -10,6 +10,7 @@ public enum SectionID: String, Codable, CaseIterable, Hashable, Sendable {
     case projectBuilds
     case packageCaches
     case xcode
+    case androidSDK
     case androidDevices
     case iosSimulators
     case docker
@@ -24,9 +25,22 @@ public enum SectionID: String, Codable, CaseIterable, Hashable, Sendable {
         case .projectBuilds: return "Project build output"
         case .packageCaches: return "Package manager caches"
         case .xcode: return "Xcode"
+        case .androidSDK: return "Android SDK components"
         case .androidDevices: return "Android emulators & system images"
         case .iosSimulators: return "iOS simulators"
         case .docker: return "Docker"
+        }
+    }
+
+    /// Sections added after the first release. Settings files written before them don't list them.
+    public static let addedLater: Set<SectionID> = [.androidSDK]
+
+    /// Sections that look inside the user's project folders. If those folders can't be read, what they
+    /// find (or don't find) says nothing about the disk.
+    public var readsProjectFolders: Bool {
+        switch self {
+        case .projectBuilds, .worktrees, .gradleVersions, .androidSDK: return true
+        default: return false
         }
     }
 
@@ -123,10 +137,19 @@ public struct CleanupItem: Identifiable, Codable, Hashable, Sendable {
     /// The file/folder the item is about, when there is one (used for Reveal in Finder and de-duplication).
     public var path: URL?
     public var lastUsed: Date?
+    /// One plain sentence on what is lost when this goes, shown only when the row is expanded.
+    /// `nil` for pure caches.
+    public var consequence: String?
+    /// Command that recreates what was removed ("pod install"). `nil` when none applies.
+    public var rebuildCommand: String?
+    /// True when the item can hold the user's own state (emulator data, volumes, editor extensions).
+    /// Such an item is never rated better than "review first", whatever its age.
+    public var holdsUserState: Bool?
 
     public init(id: String? = nil, section: SectionID, title: String, detail: String, bytes: Int64 = 0,
                 disposition: Disposition, risk: Risk = .none, action: ItemAction? = nil,
-                path: URL? = nil, lastUsed: Date? = nil) {
+                path: URL? = nil, lastUsed: Date? = nil,
+                consequence: String? = nil, rebuildCommand: String? = nil, holdsUserState: Bool? = nil) {
         self.id = id ?? "\(section.rawValue):\(path?.path ?? title)"
         self.section = section
         self.title = title
@@ -137,6 +160,9 @@ public struct CleanupItem: Identifiable, Codable, Hashable, Sendable {
         self.action = action
         self.path = path
         self.lastUsed = lastUsed
+        self.consequence = consequence
+        self.rebuildCommand = rebuildCommand
+        self.holdsUserState = holdsUserState
     }
 
     /// Candidates are pre-selected unless they can lose data.
@@ -144,9 +170,12 @@ public struct CleanupItem: Identifiable, Codable, Hashable, Sendable {
 
     /// Convenience for the common "delete this folder" candidate.
     public static func removal(_ section: SectionID, path: URL, title: String? = nil, detail: String,
-                               bytes: Int64 = 0, risk: Risk = .none, lastUsed: Date? = nil) -> CleanupItem {
+                               bytes: Int64 = 0, risk: Risk = .none, lastUsed: Date? = nil,
+                               consequence: String? = nil, rebuildCommand: String? = nil,
+                               holdsUserState: Bool? = nil) -> CleanupItem {
         CleanupItem(section: section, title: title ?? path.lastPathComponent, detail: detail, bytes: bytes,
-                    disposition: .remove, risk: risk, action: .deletePath(path), path: path, lastUsed: lastUsed)
+                    disposition: .remove, risk: risk, action: .deletePath(path), path: path, lastUsed: lastUsed,
+                    consequence: consequence, rebuildCommand: rebuildCommand, holdsUserState: holdsUserState)
     }
 
     public static func kept(_ section: SectionID, path: URL?, title: String, detail: String,
@@ -161,9 +190,13 @@ public struct ScanOutput: Sendable {
     public var items: [CleanupItem]
     /// Short user-facing messages ("Docker isn't running", "in use: 8.14.3 9.5.0").
     public var notes: [String]
+    /// Set when the scanner could not look at all ("Docker isn't running"). The UI shows this instead of a size
+    /// or an empty page, so "could not look" is never mistaken for "nothing to clean".
+    public var unavailable: String?
 
-    public init(items: [CleanupItem] = [], notes: [String] = []) {
+    public init(items: [CleanupItem] = [], notes: [String] = [], unavailable: String? = nil) {
         self.items = items
         self.notes = notes
+        self.unavailable = unavailable
     }
 }

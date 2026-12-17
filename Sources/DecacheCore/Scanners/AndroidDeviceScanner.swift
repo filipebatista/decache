@@ -40,7 +40,9 @@ public struct AndroidDeviceScanner: CleanupScanner {
                     // Removed: its image no longer counts as used.
                     items.append(.removal(section, path: avd, title: name,
                                           detail: "last used \(idle) days ago · \(imageLabel)",
-                                          risk: .rebuildCost, lastUsed: last))
+                                          risk: .rebuildCost, lastUsed: last,
+                                          consequence: "Removes the emulator with its apps, signed-in accounts and saved files. You can create a new one in Device Manager.",
+                                          holdsUserState: true))
                 } else {
                     if let image { usedImages.insert(image) }
                     items.append(CleanupItem(section: section, title: name,

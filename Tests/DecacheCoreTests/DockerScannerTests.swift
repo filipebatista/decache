@@ -48,19 +48,32 @@ struct DockerScannerTests {
         let r = runner()
         let (_, ctx) = context(.reportOnly, r)
         let out = await DockerScanner().scan(ctx)
-        #expect(!out.items.contains { $0.disposition == .remove })
+        let removable = out.items.filter { $0.disposition == .remove }
+        #expect(removable.map(\.id) == ["docker:unused-images"])
         let rows = out.items.filter { $0.id.hasPrefix("docker:df:") }
         #expect(rows.map(\.title) == ["Images", "Containers", "Local Volumes", "Build Cache"])
-        #expect(rows[0].detail == "Images · 25.6 GB total, 6.2 GB reclaimable")
-        #expect(rows[3].detail == "Build Cache · 21.4 GB total, 21.4 GB reclaimable")
+        #expect(rows[0].detail == "25.6 GB total, 6.2 GB reclaimable")
+        #expect(rows[3].detail == "21.4 GB total, 21.4 GB reclaimable")
         #expect(out.notes.contains("Volumes are never touched"))
-        let summary = out.items.first { $0.id == "docker:summary" }!
-        #expect(summary.disposition == .info)
-        // safe = 21.39 GB cache + 1.2 GB dangling ≈ 22.6 GB; all = 25.56 GB + 17 MB + 21.39 GB ≈ 47.0 GB
-        #expect(summary.detail.contains("safe: ~22.6 GB"), "\(summary.detail)")
-        #expect(summary.detail.contains("all: up to ~47.0 GB"), "\(summary.detail)")
-        #expect(summary.detail.contains("2 stopped container(s)"))
+        let unused = removable[0]
+        #expect(unused.action == .command(executable: "docker", arguments: ["image", "prune", "-af"]))
+        #expect(unused.bytes == Self.bytes(6.186, Self.gb))
+        #expect(unused.risk == .dataLoss && !unused.selectedByDefault)
+        #expect(out.items.first { $0.id == "docker:summary" } == nil)
+        #expect(out.notes.contains { $0.contains("unused images only") })
         #expect(r.calls(to: "docker").allSatisfy { !$0.contains("prune") })
+    }
+
+    @Test func reportOnlyWithNothingReclaimable() async {
+        let r = FakeProcessRunner()
+        r.on("docker", ["info"], stdout: "Server Version: 28.0.1")
+        r.on("docker", ["system", "df"], stdout: """
+        {"Active":"1","Reclaimable":"0B","Size":"1.1GB","TotalCount":"3","Type":"Images"}
+
+        """)
+        let (_, ctx) = context(.reportOnly, r)
+        let out = await DockerScanner().scan(ctx)
+        #expect(!out.items.contains { $0.disposition == .remove })
     }
 
     @Test func safeMode() async {
@@ -96,9 +109,11 @@ struct DockerScannerTests {
         let out = await DockerScanner().scan(ctx)
         #expect(out.items.isEmpty)
         #expect(out.notes == ["Docker isn't running — start Docker Desktop to see what's inside its disk image"])
+        #expect(out.unavailable == "Docker isn't running")
 
         let (_, ctx2) = context(.all, FakeProcessRunner())
         let none = await DockerScanner().scan(ctx2)
         #expect(none.items.isEmpty && none.notes == ["Docker isn't installed"])
+        #expect(none.unavailable == "Docker isn't installed")
     }
 }

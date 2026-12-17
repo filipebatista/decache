@@ -57,7 +57,7 @@ public struct IOSSimulatorScanner: CleanupScanner {
 
     public func scan(_ context: ScanContext) async -> ScanOutput {
         guard context.runner.locate("xcrun") != nil else {
-            return ScanOutput(notes: ["Xcode command-line tools not found"])
+            return ScanOutput(notes: ["Xcode command-line tools not found"], unavailable: "Xcode tools not found")
         }
         var items: [CleanupItem] = []
         var notes: [String] = []
@@ -90,7 +90,11 @@ public struct IOSSimulatorScanner: CleanupScanner {
                     items.append(CleanupItem(id: id, section: section, title: d.name, detail: "\(runtime) · \(when)",
                                              disposition: .remove, risk: .rebuildCost,
                                              action: .command(executable: "xcrun", arguments: ["simctl", "delete", d.udid]),
-                                             path: path, lastUsed: lastBooted))
+                                             path: path, lastUsed: lastBooted,
+                                             consequence: available
+                                                 ? "Removes this simulator and everything installed or saved inside it. You can create a new one in Xcode."
+                                                 : nil,
+                                             holdsUserState: available))
                 } else {
                     items.append(CleanupItem(id: id, section: section, title: d.name,
                                              detail: "\(runtime) · \(when) — turn on device cleanup to remove",

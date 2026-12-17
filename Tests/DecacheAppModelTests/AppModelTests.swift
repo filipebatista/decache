@@ -55,7 +55,7 @@ struct AppModelTests {
         #expect(model.selectedBytes(in: .projectBuilds) == builds.candidateBytes)
         #expect(model.selectionState(in: .projectBuilds) == .all)
 
-        let expected = model.allItems.filter { $0.selectedByDefault }.reduce(0) { $0 + $1.bytes }
+        let expected = model.allItems.filter { model.isSelected($0) }.reduce(0) { $0 + $1.bytes }
         #expect(model.selectedBytes == expected)
 
         model.setAllSelected(false, in: .projectBuilds)

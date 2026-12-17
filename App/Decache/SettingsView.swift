@@ -186,16 +186,31 @@ struct RulesSettingsView: View {
                 Toggle("Stale emulators, simulators and unused system images", isOn: $model.settings.cleanDevices)
             }
             Section("Docker") {
-                Picker("Docker", selection: $model.settings.dockerMode) {
-                    Text("Report only").tag(DockerMode.reportOnly)
-                    Text("Build cache + dangling images").tag(DockerMode.safe)
-                    Text("Also stopped containers and unused images").tag(DockerMode.all)
+                Picker("When scanning Docker", selection: $model.settings.dockerMode) {
+                    Text("Offer unused images only").tag(DockerMode.reportOnly)
+                    Text("Also offer build cache and untagged images").tag(DockerMode.safe)
+                    Text("Also offer stopped containers and every unused image").tag(DockerMode.all)
                 }
-                Text("Volumes are never removed.")
+                .pickerStyle(.radioGroup)
+                Text(dockerExplanation)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("Volumes are never removed, in any mode.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var dockerExplanation: String {
+        switch model.settings.dockerMode {
+        case .reportOnly:
+            return "Images that no container uses are listed for review and never pre-selected. Docker downloads them again when needed."
+        case .safe:
+            return "Build cache and untagged images are offered and pre-selected. Both are rebuilt or downloaded again when needed."
+        case .all:
+            return "Stopped containers and every image no running container uses are offered for review, never pre-selected, plus the build cache."
+        }
     }
 }

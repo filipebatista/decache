@@ -111,11 +111,13 @@ struct IOSSimulatorScannerTests {
         #expect(stale.action == .command(executable: "xcrun", arguments: ["simctl", "delete", "C3D4"]))
         #expect(stale.path == home.at("Library/Developer/CoreSimulator/Devices/C3D4/data"))
         #expect(stale.title == "iPhone 15")
+        #expect(stale.holdsUserState == true && stale.consequence != nil)
 
         #expect(item("E5F6").disposition == .remove)
         #expect(item("E5F6").detail == "iOS-17-5 · never booted")
         #expect(item("A7B8").disposition == .remove)
         #expect(item("A7B8").detail == "iOS-16-4 · runtime missing")
+        #expect(item("A7B8").holdsUserState == false && item("A7B8").consequence == nil)   // its data is unreachable anyway
 
         let runtimes = out.items.filter { $0.id.hasPrefix("iosSimulators:runtime:") }
         #expect(runtimes.map(\.title) == ["iOS 17.5 (21F79) - 6B3A1C2E-0000-4000-8000-000000000001 (Ready)",
@@ -156,6 +158,7 @@ struct IOSSimulatorScannerTests {
         let home = TempHome()
         let none = await IOSSimulatorScanner().scan(home.context(runner: FakeProcessRunner()))
         #expect(none.items.isEmpty && none.notes == ["Xcode command-line tools not found"])
+        #expect(none.unavailable == "Xcode tools not found")
 
         let r = FakeProcessRunner()
         r.on("xcrun", ["simctl", "list"], stdout: "not json")

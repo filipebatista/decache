@@ -9,7 +9,7 @@ usage: decache [options]
 
   --apply             actually remove (default is a dry run)
   --trash             move files, folders and worktrees to the Trash instead of deleting
-  --only LIST         comma list: ides,gradle,konan,jetbrains,worktrees,builds,caches,xcode,devices,docker
+  --only LIST         comma list: ides,gradle,konan,jetbrains,worktrees,builds,caches,xcode,sdk,devices,docker
   --caches            include npm / uv / pip / CocoaPods / Homebrew caches
   --xcode             include Xcode DerivedData, DeviceSupport, unavailable simulators
   --all-builds        build output in active projects too
@@ -29,7 +29,7 @@ usage: decache [options]
 let sectionFlags: [String: [SectionID]] = [
     "ides": [.gradleIDEs], "gradle": [.gradleVersions], "konan": [.kotlinNative], "jetbrains": [.jetbrains],
     "worktrees": [.worktrees], "builds": [.projectBuilds], "caches": [.packageCaches], "xcode": [.xcode],
-    "devices": [.androidDevices, .iosSimulators], "docker": [.docker],
+    "sdk": [.androidSDK], "devices": [.androidDevices, .iosSimulators], "docker": [.docker],
 ]
 
 var settings = Settings()

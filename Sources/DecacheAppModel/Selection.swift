@@ -20,11 +20,16 @@ public struct Selection: Equatable, Sendable {
         item.disposition == .remove && item.action != nil
     }
 
-    /// The default selection: candidates that can't lose data.
-    public static func defaults(for items: [CleanupItem]) -> Selection {
+    /// The default selection: only candidates rated Safe (see `ItemPresentation.confidence`).
+    /// "Likely safe" and "Review first" items are never ticked for you.
+    public static func defaults(for items: [CleanupItem], now: Date) -> Selection {
         var s = Selection()
-        s.addDefaults(for: items)
+        s.addDefaults(for: items, now: now)
         return s
+    }
+
+    public static func isPreselected(_ item: CleanupItem, now: Date) -> Bool {
+        isSelectable(item) && ItemPresentation.confidence(of: item, now: now) == .safe
     }
 
     public var count: Int { ids.count }
@@ -43,8 +48,8 @@ public struct Selection: Equatable, Sendable {
         for item in items { set(item, selected: selected) }
     }
 
-    public mutating func addDefaults(for items: [CleanupItem]) {
-        for item in items where Self.isSelectable(item) && item.selectedByDefault { ids.insert(item.id) }
+    public mutating func addDefaults(for items: [CleanupItem], now: Date) {
+        for item in items where Self.isPreselected(item, now: now) { ids.insert(item.id) }
     }
 
     /// Drop ids that are not (or no longer) selectable items of `items`.
@@ -71,9 +76,9 @@ public struct Selection: Equatable, Sendable {
 }
 
 public enum QuickClean {
-    /// Items Quick Clean may remove without review: pre-selected candidates with no risk at all
+    /// Items Quick Clean may remove without review: candidates rated Safe with no risk at all
     /// (pure caches and build output). Never rebuild-cost, data-loss, blocked, kept or info items.
-    public static func items(from items: [CleanupItem]) -> [CleanupItem] {
-        items.filter { Selection.isSelectable($0) && $0.selectedByDefault && $0.risk == .none }
+    public static func items(from items: [CleanupItem], now: Date) -> [CleanupItem] {
+        items.filter { Selection.isPreselected($0, now: now) && $0.risk == .none }
     }
 }

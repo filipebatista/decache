@@ -85,6 +85,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var showInDock: Bool = true
     /// Show the free space ("46 GB") next to the menu-bar icon.
     public var showFreeSpaceInMenuBar: Bool = true
+    /// The user has picked Trash or delete-right-away on the first-run welcome. Until then nothing can be removed.
+    public var hasChosenDeletionMode: Bool = false
 
     public init() {}
 
@@ -108,5 +110,6 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         menuBarModeEnabled = try c.decodeIfPresent(Bool.self, forKey: .menuBarModeEnabled) ?? d.menuBarModeEnabled
         showInDock = try c.decodeIfPresent(Bool.self, forKey: .showInDock) ?? d.showInDock
         showFreeSpaceInMenuBar = try c.decodeIfPresent(Bool.self, forKey: .showFreeSpaceInMenuBar) ?? d.showFreeSpaceInMenuBar
+        hasChosenDeletionMode = try c.decodeIfPresent(Bool.self, forKey: .hasChosenDeletionMode) ?? d.hasChosenDeletionMode
     }
 }

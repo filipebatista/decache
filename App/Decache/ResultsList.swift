@@ -2,113 +2,104 @@ import DecacheAppModel
 import DecacheCore
 import SwiftUI
 
+private struct OverviewGroup: Identifiable {
+    let section: SectionResult
+    let rows: [CleanupItem]
+    var id: SectionID { section.id }
+}
+
+/// Overview: everything that can be removed, grouped by category, with the same rows as the category pages.
 struct ResultsList: View {
     @Environment(AppModel.self) private var model
+    @State private var expandedID: CleanupItem.ID?
 
     var body: some View {
-        List {
-            if model.phase == .scanning {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("Scanning… \(model.sections.count) of \(model.expectedSectionCount) sections")
-                        .foregroundStyle(.secondary)
+        let now = Date()
+        let all = model.phase == .scanning ? model.sections : ResultsLayout.orderedSections(model.sections)
+        // Categories with nothing to remove are in the sidebar's "Nothing to clean" group; not repeated here.
+        let groups: [OverviewGroup] = all.compactMap { section in
+            let rows = ResultsLayout.split(section).visible.filter { $0.disposition != .info }
+            return rows.isEmpty ? nil : OverviewGroup(section: section, rows: rows)
+        }
+        let keptCount = all.reduce(0) { $0 + ResultsLayout.split($1).kept.count }
+        let notScanned = all.compactMap { s in s.unavailable.map { "\(s.section.title): \($0)" } }
+        VStack(spacing: 0) {
+            header
+            Divider()
+            List {
+                ForEach(groups) { group in
+                    Section {
+                        ForEach(group.rows) { item in
+                            ReviewRow(item: item, now: now, expanded: expandedID == item.id) {
+                                withAnimation(.easeInOut(duration: 0.15)) {
+                                    expandedID = expandedID == item.id ? nil : item.id
+                                }
+                            }
+                        }
+                    } header: {
+                        SectionHeader(section: group.section)
+                    }
                 }
-            } else if model.sections.isEmpty {
-                Text("Nothing found.")
-                    .foregroundStyle(.secondary)
+                if !notScanned.isEmpty {
+                    Label("Not scanned: " + notScanned.joined(separator: " · "), systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                        .help("These sections are listed under \"Not available\" in the sidebar")
+                }
+                if keptCount > 0 {
+                    Label(keptCount == 1 ? "Kept: 1 item your projects still use. Not offered for removal."
+                                         : "Kept: \(keptCount) items your projects still use. Not offered for removal.",
+                          systemImage: "checkmark")
+                        .foregroundStyle(.secondary)
+                        .help("Open a category to see its kept items")
+                }
             }
-            ForEach(model.phase == .scanning ? model.sections : ResultsLayout.orderedSections(model.sections)) { section in
-                Section {
-                    SectionContent(section: section)
-                } header: {
-                    SectionHeader(section: section)
+            .listStyle(.inset)
+            .overlay {
+                if groups.isEmpty && notScanned.isEmpty && model.phase != .scanning {
+                    ContentUnavailableView("Nothing to clean", systemImage: "checkmark.circle",
+                                           description: Text("The scan found nothing that can be removed."))
                 }
             }
         }
-        .listStyle(.inset)
+        .navigationTitle("Overview")
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Overview").font(.title2.weight(.bold))
+            Text("\(ByteFormat.string(model.safeNowBytes())) safe to clear now · \(ByteFormat.string(model.candidateBytes)) found in total")
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 24)
+        .padding(.top, 16)
+        .padding(.bottom, 12)
     }
 }
 
+/// Plain group header: name, total, and one text button to select or clear the whole group.
 struct SectionHeader: View {
     @Environment(AppModel.self) private var model
     let section: SectionResult
 
     var body: some View {
-        HStack(spacing: 10) {
-            SelectAllToggle(section: section.section)
+        let state = model.selectionState(in: section.section)
+        HStack(spacing: 12) {
             Text(section.section.title)
                 .font(.headline)
-            Spacer()
-            SizeBar(fraction: fraction)
-                .frame(width: 120, height: 6)
-            Text(ByteFormat.string(section.candidateBytes))
-                .monospacedDigit()
-                .frame(minWidth: 72, alignment: .trailing)
-        }
-        .padding(.vertical, 4)
-    }
-
-    private var fraction: Double {
-        let largest = model.largestSectionBytes
-        return largest > 0 ? Double(section.candidateBytes) / Double(largest) : 0
-    }
-}
-
-struct SelectAllToggle: View {
-    @Environment(AppModel.self) private var model
-    let section: SectionID
-
-    var body: some View {
-        let state = model.selectionState(in: section)
-        if state == .unavailable {
-            // Keeps titles aligned with sections that have a checkbox.
-            Color.clear.frame(width: 14, height: 14)
-        } else {
-            Toggle(isOn: Binding(
-                get: { state == .all },
-                set: { model.setAllSelected($0, in: section) })
-            ) {
-                Text("Select all in \(section.title)")
+            if state != .unavailable {
+                Button(state == .all ? "Deselect all" : "Select all") {
+                    model.setAllSelected(state != .all, in: section.section)
+                }
+                .buttonStyle(.link)
+                .font(.callout)
             }
-            .toggleStyle(.checkbox)
-            .labelsHidden()
-            .help(state == .all ? "Deselect all" : "Select all")
-        }
-    }
-}
-
-struct SectionContent: View {
-    let section: SectionResult
-    @State private var showKept = false
-
-    var body: some View {
-        let parts = ResultsLayout.split(section)
-        ForEach(section.notes, id: \.self) { note in
-            Label(note, systemImage: "info.circle")
-                .font(.caption)
+            Spacer()
+            Text(ByteFormat.string(section.candidateBytes))
+                .font(.system(.body, design: .monospaced).weight(.semibold))
                 .foregroundStyle(.secondary)
         }
-        ForEach(parts.visible) { item in
-            ItemRow(item: item)
-        }
-        if !parts.kept.isEmpty {
-            Button {
-                withAnimation(.easeInOut(duration: 0.15)) { showKept.toggle() }
-            } label: {
-                Label(showKept ? "Hide \(parts.kept.count) kept" : "Show \(parts.kept.count) kept",
-                      systemImage: showKept ? "chevron.down" : "chevron.right")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .padding(.leading, 26)
-            if showKept {
-                ForEach(parts.kept) { item in
-                    ItemRow(item: item)
-                }
-            }
-        }
+        .padding(.vertical, 6)
     }
 }
 

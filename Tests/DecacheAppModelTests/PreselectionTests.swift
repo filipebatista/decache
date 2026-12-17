@@ -1,0 +1,47 @@
+import Foundation
+import Testing
+@testable import DecacheCore
+@testable import DecacheAppModel
+import DecacheTestSupport
+
+@Suite("Pre-selection: only Safe items")
+@MainActor
+struct PreselectionTests {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private func ago(_ days: Int) -> Date { now.addingTimeInterval(-Double(days) * 86_400) }
+    private func url(_ name: String) -> URL { URL(fileURLWithPath: "/tmp/preselect/\(name)") }
+
+    private func items() -> [CleanupItem] {
+        [
+            .removal(.gradleVersions, path: url("old"), title: "old", detail: "unused", bytes: 10, lastUsed: ago(90)),
+            .removal(.gradleVersions, path: url("recent"), title: "recent", detail: "cache", bytes: 20, lastUsed: ago(2)),
+            .removal(.androidDevices, path: url("emulator"), title: "emulator", detail: "device", bytes: 30, risk: .rebuildCost,
+                     lastUsed: ago(90), holdsUserState: true),
+            .removal(.worktrees, path: url("dirty"), title: "dirty", detail: "uncommitted", bytes: 40, risk: .dataLoss, lastUsed: ago(90)),
+            .removal(.packageCaches, path: url("undated"), title: "undated", detail: "cache", bytes: 50),
+        ]
+    }
+
+    @Test func onlySafeItemsAreTicked() {
+        let all = items()
+        let selection = Selection.defaults(for: all, now: now)
+        let titles = Set(selection.selectedItems(in: all).map(\.title))
+        #expect(titles == ["old", "undated"])   // recent = likely safe, emulator and dirty = review
+    }
+
+    @Test func quickCleanTakesOnlySafeNoRiskItems() {
+        var all = items()
+        all.append(.removal(.packageCaches, path: url("old rebuild"), title: "old rebuild", detail: "x", bytes: 60,
+                            risk: .rebuildCost, lastUsed: ago(90)))
+        let titles = Set(QuickClean.items(from: all, now: now).map(\.title))
+        #expect(titles == ["old", "undated"])   // recent is not Safe yet; rebuild-cost never goes in Quick Clean
+    }
+
+    @Test func recentlyUsedItemsBecomeSafeWithTime() {
+        let all = items()
+        let later = now.addingTimeInterval(40 * 86_400)
+        let titles = Set(Selection.defaults(for: all, now: later).selectedItems(in: all).map(\.title))
+        #expect(titles.contains("recent"))
+        #expect(!titles.contains("emulator"))
+    }
+}

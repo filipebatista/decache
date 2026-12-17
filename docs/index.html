@@ -250,9 +250,10 @@
           <li style="--c:var(--blue)"><div><h3>Project build output</h3><p><span class="path">build</span>, <span class="path">.gradle</span>, <span class="path">.kotlin</span>, <span class="path">target</span> and <span class="path">.cxx</span> in projects you haven't worked on for a month.</p></div></li>
           <li style="--c:var(--periwinkle)"><div><h3>Package manager caches</h3><p>npm, uv, pip and CocoaPods download caches, and old Homebrew downloads.</p></div></li>
           <li style="--c:var(--periwinkle)"><div><h3>Xcode</h3><p>Old DerivedData, old iOS DeviceSupport files and simulators whose runtime is gone.</p></div></li>
+          <li style="--c:var(--blue)"><div><h3>Android SDK components</h3><p>Platforms, build-tools and NDKs that none of your projects name. Keeps the newest of each and anything a project uses; they download again when needed.</p></div></li>
           <li style="--c:var(--ink-2)"><div><h3>Android emulators</h3><p>Emulators you haven't started in months, and system images no emulator uses. Running ones are never touched.</p></div></li>
           <li style="--c:var(--ink-2)"><div><h3>iOS simulators</h3><p>Simulators that were never booted, haven't been booted in months, or lost their runtime.</p></div></li>
-          <li style="--c:var(--accent)"><div><h3>Docker</h3><p>Build cache and untagged images, or every unused image if you ask for it. Volumes are never touched.</p></div></li>
+          <li style="--c:var(--accent)"><div><h3>Docker</h3><p>Unused images by default; build cache and stopped containers too if you ask for them. Volumes are never touched. If Docker isn't running, Decache says so instead of showing nothing.</p></div></li>
         </ul>
       </section>
 
@@ -264,7 +265,7 @@
           </div>
           <dl>
             <dt>Move to the Trash or delete</dt>
-            <dd>Choose per section. Items in the Trash can be put back; space is freed when you empty it.</dd>
+            <dd>You choose on first launch, and can override it per section. Items in the Trash can be put back; space is freed when you empty it.</dd>
             <dt>Your work is protected</dt>
             <dd>Worktrees with uncommitted changes or unpushed commits are kept. A detached worktree's commit is saved on a backup branch before it goes.</dd>
             <dt>It waits for Gradle</dt>
@@ -314,19 +315,27 @@
 
       <section id="screenshots" class="shots">
         <h2>See what it shows before anything is removed</h2>
-        <p class="intro">Screenshots from Decache's demo mode, with sample data. Nothing is scanned or removed in that mode.</p>
+        <p class="intro">Screenshots from a real scan on a developer Mac.</p>
         <figure>
-          <img src="screenshots/results.jpg" width="940" height="660" loading="lazy" alt="Results grouped by section, cleanable items first, with kept items folded under Show N kept">
-          <figcaption>Cleanable items come first. Kept items stay out of the way until you open them.</figcaption>
+          <img src="screenshots/welcome.jpg" width="1400" height="1016" loading="lazy" alt="First-run welcome: choose whether removed items go to the Trash (recommended) or are deleted right away">
+          <figcaption>On first launch you choose Trash or delete right away. Nothing is removed before you do.</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/results.jpg" width="1400" height="1016" loading="lazy" alt="Android SDK components: each row has one plain line, one Safe to delete pill and a size; Details shows how to recreate it">
+          <figcaption>One plain line, one rating and a size per row. Details shows how to get it back.</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/inline-delete.jpg" width="1400" height="1016" loading="lazy" alt="A row that skips the Trash expands in place with what is lost, a red Delete permanently button and Cancel">
+          <figcaption>Items that skip the Trash ask again, on the row, before they go.</figcaption>
         </figure>
         <div class="shots-pair">
           <figure>
-            <img src="screenshots/clean-confirmation.jpg" width="940" height="660" loading="lazy" alt="Confirmation sheet: Delete 49.2 GB, 16 items, cannot be undone">
-            <figcaption>Nothing is deleted until you confirm.</figcaption>
+            <img src="screenshots/clean-confirmation.jpg" width="1400" height="1016" loading="lazy" alt="Confirmation sheet: Move 136 MB to the Trash">
+            <figcaption>Nothing is removed until you confirm.</figcaption>
           </figure>
           <figure>
-            <img src="screenshots/settings.jpg" width="560" height="608" loading="lazy" alt="Settings window, General tab: Trash or delete right away, low-space warning, menu bar options">
-            <figcaption>Choose Trash or delete right away.</figcaption>
+            <img src="screenshots/settings.jpg" width="700" height="750" loading="lazy" alt="Settings, General tab: Trash or delete right away, with per-section overrides">
+            <figcaption>Change Trash or delete any time, per section if you like.</figcaption>
           </figure>
         </div>
       </section>
@@ -366,6 +375,7 @@ open Decache.xcodeproj</pre>
           <pre>brew install --cask filipebatista/tap/decache-cli
 decache
 decache --apply --trash</pre>
+          <p>If macOS blocks <code>decache</code> the first time, run <code>xattr -dr com.apple.quarantine "$(which decache)"</code> in Terminal, or allow it under System Settings, Privacy &amp; Security, Open Anyway.</p>
         </div>
       </section>
     </main>

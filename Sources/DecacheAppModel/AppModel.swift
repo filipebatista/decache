@@ -123,6 +123,14 @@ public final class AppModel {
     /// For size bars: the largest section's candidate size.
     public var largestSectionBytes: Int64 { sections.map(\.candidateBytes).max() ?? 0 }
 
+    /// "Safe to clear now": candidates rated safe. Never larger than `candidateBytes` ("found").
+    public func safeNowBytes(now: Date = Date()) -> Int64 {
+        ItemPresentation.safeNowBytes(in: allItems, now: now)
+    }
+    public func safeNowBytes(in id: SectionID, now: Date = Date()) -> Int64 {
+        ItemPresentation.safeNowBytes(in: section(id)?.items ?? [], now: now)
+    }
+
     public func section(_ id: SectionID) -> SectionResult? { sections.first { $0.section == id } }
     public func candidateBytes(in id: SectionID) -> Int64 { section(id)?.candidateBytes ?? 0 }
     public func selectedBytes(in id: SectionID) -> Int64 { selection.bytes(in: section(id)?.items ?? []) }
@@ -141,7 +149,24 @@ public final class AppModel {
 
     public var isLowOnSpace: Bool { FreeSpaceText.isLow(freeSpace, thresholdGB: storedSettings.lowSpaceWarningGB) }
 
-    public var canClean: Bool { phase == .reviewing && !selectedItems.isEmpty }
+    public var canClean: Bool { phase == .reviewing && !selectedItems.isEmpty && !needsWelcome }
+
+    // MARK: First-run welcome
+
+    /// True until the user has chosen how removed items are handled (Trash or delete right away).
+    /// Nothing can be cleaned before that, from the window or from the menu bar.
+    public var needsWelcome: Bool { !storedPreferences.hasChosenDeletionMode }
+
+    /// The welcome's one decision. Saved with the settings; changeable later under Settings → General.
+    public func chooseDeletionMode(_ mode: DeletionMode) {
+        var s = storedSettings
+        s.deletionMode = mode
+        s.deletionOverrides = [:]   // the welcome choice applies everywhere; sections can be overridden again later
+        settings = s
+        var p = storedPreferences
+        p.hasChosenDeletionMode = true
+        preferences = p
+    }
 
     /// The summary shown in the confirmation sheet; always computed from the current settings,
     /// which are also the ones the run uses.
@@ -168,7 +193,7 @@ public final class AppModel {
 
     public func resetSelectionToDefaults() {
         guard phase == .reviewing else { return }
-        selection = Selection.defaults(for: allItems)
+        selection = Selection.defaults(for: allItems, now: environment.now())
     }
 
     // MARK: Scanning
@@ -227,14 +252,14 @@ public final class AppModel {
         sections.removeAll { $0.section == result.section }
         sections.append(result)
         sections.sort { Self.order($0.section) < Self.order($1.section) }
-        selection.addDefaults(for: result.items)
+        selection.addDefaults(for: result.items, now: environment.now())
     }
 
     private func finishScan(_ report: ScanReport) {
         self.report = report
         sections = report.sections
         for s in report.sections where !arrivedSections.contains(s.section) {
-            selection.addDefaults(for: s.items)
+            selection.addDefaults(for: s.items, now: environment.now())
         }
         selection.restrict(to: report.allItems)
         freeSpace = environment.services.freeSpace() ?? report.freeSpaceBefore
@@ -257,6 +282,27 @@ public final class AppModel {
     public func requestClean() {
         guard canClean else { return }
         phase = .confirming
+    }
+
+    /// Inline "Delete permanently" on a row: run this one item now. The row already showed what is lost and
+    /// asked for the second confirmation, so the confirmation sheet is skipped; progress and results still show.
+    /// Only for items that skip the Trash (commands, or sections set to delete right away).
+    public func deleteNow(_ item: CleanupItem) {
+        guard let gen = beginInlineDelete(item) else { return }
+        executeTask = Task { await self.runExecution(generation: gen) }
+    }
+
+    /// `deleteNow` and wait for it (tests).
+    public func deleteNowAndWait(_ item: CleanupItem) async {
+        guard let gen = beginInlineDelete(item) else { return }
+        await runExecution(generation: gen)
+    }
+
+    private func beginInlineDelete(_ item: CleanupItem) -> Int? {
+        guard phase == .reviewing, !needsWelcome, Selection.isSelectable(item),
+              allItems.contains(where: { $0.id == item.id }),
+              ItemPresentation.isPermanent(item, settings: storedSettings) else { return nil }
+        return beginRun([item], quick: false)
     }
 
     public func cancelClean() {
@@ -376,14 +422,14 @@ public final class AppModel {
     /// No-risk candidates of the current results (caches, build output). Empty unless reviewing.
     public var quickCleanItems: [CleanupItem] {
         guard phase == .reviewing else { return [] }
-        return QuickClean.items(from: allItems)
+        return QuickClean.items(from: allItems, now: environment.now())
     }
 
     public var quickCleanBytes: Int64 { quickCleanItems.reduce(0) { $0 + $1.bytes } }
 
     /// What the Quick Clean alert says; `nil` when Quick Clean isn't available.
     public func quickCleanSummary(now: Date) -> ConfirmationSummary? {
-        guard hasRecentScan(now: now), !quickCleanItems.isEmpty else { return nil }
+        guard !needsWelcome, hasRecentScan(now: now), !quickCleanItems.isEmpty else { return nil }
         return ConfirmationSummary(items: quickCleanItems, settings: storedSettings, scope: .quickClean)
     }
 

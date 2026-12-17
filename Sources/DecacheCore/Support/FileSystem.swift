@@ -65,6 +65,14 @@ public struct FileSystem: Sendable {
         return newest
     }
 
+    /// True when the folder exists but cannot be listed (macOS privacy protection for Documents, Desktop,
+    /// Downloads and similar, or plain permissions). `children` returns nothing in that case, so scanners
+    /// need this to tell "empty" from "not allowed".
+    public func isUnreadableDirectory(_ url: URL) -> Bool {
+        guard isDirectory(url) else { return false }
+        return (try? FileManager.default.contentsOfDirectory(atPath: url.path)) == nil
+    }
+
     /// Direct children (hidden files included), sorted by name. Empty if not a directory.
     public func children(_ url: URL) -> [URL] {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: url.path) else { return [] }

@@ -49,10 +49,11 @@ public struct DockerScanner: CleanupScanner {
     public func scan(_ context: ScanContext) async -> ScanOutput {
         let runner = context.runner
         guard runner.locate("docker") != nil else {
-            return ScanOutput(notes: ["Docker isn't installed"])
+            return ScanOutput(notes: ["Docker isn't installed"], unavailable: "Docker isn't installed")
         }
         guard let info = try? await runner.run("docker", ["info"]), info.succeeded else {
-            return ScanOutput(notes: ["Docker isn't running — start Docker Desktop to see what's inside its disk image"])
+            return ScanOutput(notes: ["Docker isn't running — start Docker Desktop to see what's inside its disk image"],
+                              unavailable: "Docker isn't running")
         }
 
         var items: [CleanupItem] = []
@@ -61,7 +62,7 @@ public struct DockerScanner: CleanupScanner {
         if rows.isEmpty { notes.append("Couldn't read docker system df") }
         for row in rows {
             items.append(CleanupItem(id: "\(section.rawValue):df:\(row.type)", section: section, title: row.type,
-                                     detail: "\(row.type) · \(ByteFormat.string(row.sizeBytes)) total, \(ByteFormat.string(row.reclaimableBytes)) reclaimable",
+                                     detail: "\(ByteFormat.string(row.sizeBytes)) total, \(ByteFormat.string(row.reclaimableBytes)) reclaimable",
                                      bytes: row.sizeBytes, disposition: .info))
         }
         notes.append("Volumes are never touched")
@@ -79,10 +80,17 @@ public struct DockerScanner: CleanupScanner {
                                        action: .command(executable: "docker", arguments: ["builder", "prune", "-af"]))
         switch context.settings.dockerMode {
         case .reportOnly:
-            items.append(CleanupItem(id: "\(section.rawValue):summary", section: section, title: "What a prune would free",
-                                     detail: "safe: ~\(ByteFormat.string(cacheBytes + danglingBytes)) (build cache + dangling images) · "
-                                        + "all: up to ~\(ByteFormat.string(allBytes + cacheBytes)) (also \(stopped) stopped container(s) and every image no running container uses)",
-                                     disposition: .info))
+            // Nothing is pre-selected and volumes are never touched, but unused images are the one thing
+            // worth offering: it is usually most of what Docker holds, and it is always a Review-first row.
+            let unusedBytes = row("Images")?.reclaimableBytes ?? 0
+            if unusedBytes > 0 {
+                items.append(CleanupItem(id: "\(section.rawValue):unused-images", section: section, title: "Unused images",
+                                         detail: "Images that no container is using", bytes: unusedBytes,
+                                         disposition: .remove, risk: .dataLoss,
+                                         action: .command(executable: "docker", arguments: ["image", "prune", "-af"]),
+                                         consequence: "Removes images that no container is using. Docker downloads them again the next time you need them."))
+            }
+            notes.append("Docker is set to offer unused images only. Change this in Settings.")
         case .safe:
             items.append(builderPrune)
             items.append(CleanupItem(id: "\(section.rawValue):image-prune", section: section, title: "Dangling images",

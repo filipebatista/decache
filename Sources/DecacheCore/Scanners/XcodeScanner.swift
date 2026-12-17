@@ -14,12 +14,23 @@ public struct XcodeScanner: CleanupScanner {
         var items: [CleanupItem] = []
         var notes: [String] = []
 
-        // DerivedData older than the threshold.
+        // DerivedData older than the threshold. Folders are named after the project they belong to
+        // (from info.plist) instead of "App-<hash>"; when two share a name, a short hash tells them apart.
+        var derived: [(dir: URL, mtime: Date?, age: Int, name: String)] = []
         for dir in fs.childDirectories(context.paths.derivedData) {
             let mtime = fs.modificationDate(dir)
             let age = context.daysSince(mtime)
             guard age >= context.settings.derivedDataDays else { continue }
-            items.append(.removal(section, path: dir, detail: "DerivedData · \(age) days old", lastUsed: mtime))
+            derived.append((dir, mtime, age, Self.projectName(of: dir) ?? dir.lastPathComponent))
+        }
+        let nameCounts = Dictionary(derived.map { ($0.name, 1) }, uniquingKeysWith: +)
+        for entry in derived {
+            var title = entry.name
+            if (nameCounts[entry.name] ?? 0) > 1, let hash = entry.dir.lastPathComponent.split(separator: "-").last {
+                title += " (\(hash.prefix(4)))"
+            }
+            items.append(.removal(section, path: entry.dir, title: title,
+                                  detail: "DerivedData · \(entry.age) days old", lastUsed: entry.mtime))
         }
 
         // DeviceSupport: keep the newest two.
@@ -38,16 +49,33 @@ public struct XcodeScanner: CleanupScanner {
             }
         }
 
-        // Simulators whose runtime is gone.
+        // Simulators whose runtime is gone: offered only when there are some (a read-only listing tells).
         if context.runner.locate("xcrun") != nil {
-            items.append(CleanupItem(id: "\(section.rawValue):simctl-delete-unavailable", section: section,
-                                     title: "Simulators for removed runtimes",
-                                     detail: "xcrun simctl delete unavailable",
-                                     disposition: .remove, risk: .none,
-                                     action: .command(executable: "xcrun", arguments: ["simctl", "delete", "unavailable"])))
+            let listing = await context.runner.output("xcrun", ["simctl", "list", "devices", "unavailable"]) ?? ""
+            let dead = listing.split(whereSeparator: \.isNewline).filter { $0.contains("(unavailable") }.count
+            if dead > 0 {
+                items.append(CleanupItem(id: "\(section.rawValue):simctl-delete-unavailable", section: section,
+                                         title: "Simulators for removed runtimes",
+                                         detail: dead == 1 ? "1 simulator Xcode can no longer start"
+                                                           : "\(dead) simulators Xcode can no longer start",
+                                         disposition: .remove, risk: .none,
+                                         action: .command(executable: "xcrun", arguments: ["simctl", "delete", "unavailable"])))
+            }
         } else {
             notes.append("Xcode command-line tools not found")
         }
         return ScanOutput(items: items, notes: notes)
+    }
+
+    /// The project a DerivedData folder belongs to: the name of `WorkspacePath` in its `info.plist`
+    /// ("/Users/me/App/App.xcworkspace" → "App"). `nil` when the file is missing or unreadable.
+    static func projectName(of derivedDataFolder: URL) -> String? {
+        let plist = derivedDataFolder.appendingPathComponent("info.plist")
+        guard let data = try? Data(contentsOf: plist),
+              let object = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+              let dict = object as? [String: Any],
+              let path = dict["WorkspacePath"] as? String, !path.isEmpty else { return nil }
+        let name = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+        return name.isEmpty ? nil : name
     }
 }

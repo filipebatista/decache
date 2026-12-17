@@ -12,6 +12,7 @@ public enum ScannerRegistry {
             ProjectBuildScanner(),
             PackageCacheScanner(),
             XcodeScanner(),
+            AndroidSDKScanner(),
             AndroidDeviceScanner(),
             IOSSimulatorScanner(),
             DockerScanner(),

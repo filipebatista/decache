@@ -63,6 +63,7 @@ struct Banner<Actions: View>: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(tint.opacity(0.12))
+        // Keep the tint out of the title bar: backgrounds otherwise bleed into the top safe area.
+        .background(tint.opacity(0.12), ignoresSafeAreaEdges: [])
     }
 }

@@ -46,6 +46,10 @@ struct AndroidDeviceScannerTests {
         #expect(stale.detail == "last used 120 days ago · android-30/google_apis/arm64-v8a")
         #expect(stale.action == .deletePath(home.at(".android/avd/Pixel_5_API_30.avd")))
         #expect(item("Old_Shared")?.disposition == .remove)
+        // An emulator holds the user's own state, so it can never be rated better than "review first".
+        #expect(stale.holdsUserState == true)
+        #expect(stale.consequence?.contains("saved files") == true)
+        #expect(ItemPresentation.confidence(of: stale, now: home.now) == .review)
 
         // Running emulator's image is used, even though the emulator is old.
         #expect(item("android-34/google_apis/arm64-v8a")?.disposition == .keep)
@@ -55,6 +59,7 @@ struct AndroidDeviceScannerTests {
         // Only user is the stale emulator being removed → becomes unused.
         let img30 = item("android-30/google_apis/arm64-v8a")!
         #expect(img30.disposition == .remove && img30.risk == .rebuildCost && img30.detail == "no emulator uses it")
+        #expect(img30.holdsUserState == nil && img30.consequence == nil)   // a system image downloads again
         #expect(item("android-29/default/x86_64")?.disposition == .remove)
         #expect(item("android-30/google_apis/x86_64")?.disposition == .remove)
     }

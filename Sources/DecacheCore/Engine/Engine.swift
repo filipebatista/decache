@@ -7,6 +7,8 @@ public struct SectionResult: Identifiable, Sendable {
     public var items: [CleanupItem]
     public var notes: [String]
     public var duration: TimeInterval
+    /// Why this section could not be scanned (see `ScanOutput.unavailable`); `nil` when it was.
+    public var unavailable: String? = nil
 
     public var candidates: [CleanupItem] { items.filter { $0.disposition == .remove } }
     public var candidateBytes: Int64 { candidates.reduce(0) { $0 + $1.bytes } }
@@ -48,6 +50,30 @@ public struct Engine: Sendable {
                            runner: runner ?? SystemProcessRunner(environment: environment, home: home))
     }
 
+    /// Project folders that exist but macOS (or permissions) won't let us read.
+    public static func unreadableProjectRoots(_ context: ScanContext) -> [URL] {
+        context.settings.projectRootURLs(home: context.paths.home).filter { context.fileSystem.isUnreadableDirectory($0) }
+    }
+
+    /// If a section depends on the project folders and some can't be read, say so instead of letting a quiet
+    /// "nothing found" pass for a clean result. When none of the folders can be read and nothing was found,
+    /// the whole section is "not available"; otherwise a note says which folders were skipped.
+    static func checkAccess(_ output: ScanOutput, section: SectionID, context: ScanContext) -> ScanOutput {
+        guard section.readsProjectFolders else { return output }
+        let denied = unreadableProjectRoots(context)
+        guard !denied.isEmpty else { return output }
+        var out = output
+        let names = denied.map(\.lastPathComponent).joined(separator: ", ")
+        let allDenied = context.projectRoots.count == denied.count
+        if allDenied && output.items.isEmpty && output.unavailable == nil {
+            out.unavailable = "No access to \(names)"
+            out.notes = ["Decache can't read \(names). Give it Full Disk Access to scan your projects."]
+        } else {
+            out.notes.append("Skipped \(names): Decache can't read it. Full Disk Access lets it look inside.")
+        }
+        return out
+    }
+
     /// True if a Gradle or Kotlin compile daemon is running.
     public static func gradleDaemonsRunning(_ runner: any ProcessRunning) async -> Bool {
         guard let r = try? await runner.run("pgrep", ["-f", "GradleDaemon|KotlinCompileDaemon"]) else { return false }
@@ -71,6 +97,7 @@ public struct Engine: Sendable {
                 group.addTask {
                     let start = Date()
                     var output = await scanner.scan(ctx)
+                    output = Self.checkAccess(output, section: scanner.section, context: ctx)
                     output.items = await Self.measure(output.items, ctx)
                     if ctx.gradleDaemonsRunning && scanner.section.needsGradleIdle {
                         output.items = output.items.map { item in
@@ -80,7 +107,8 @@ public struct Engine: Sendable {
                         }
                     }
                     return SectionResult(section: scanner.section, items: output.items, notes: output.notes,
-                                         duration: Date().timeIntervalSince(start))
+                                         duration: Date().timeIntervalSince(start),
+                                         unavailable: output.unavailable)
                 }
             }
             for await result in group {

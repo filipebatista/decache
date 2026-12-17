@@ -29,8 +29,9 @@ struct Fixture {
     let runner: FakeProcessRunner
     let environment: AppEnvironment
 
+    /// `welcomed: false` leaves the first-run choice (Trash or delete) unmade, like a fresh install.
     init(scanners: [any CleanupScanner], freeSpace: Int64? = nil, home: TempHome = TempHome(),
-         runner: FakeProcessRunner = FakeProcessRunner()) {
+         runner: FakeProcessRunner = FakeProcessRunner(), welcomed: Bool = true) {
         self.home = home
         self.runner = runner
         let clock = TestClock(home.now)
@@ -50,6 +51,11 @@ struct Fixture {
                                      stateURL: home.at("Support/state.json"),
                                      historyURL: home.at("Logs/history.log"),
                                      now: { clock.now })
+        if welcomed {
+            var prefs = AppPreferences()
+            prefs.hasChosenDeletionMode = true
+            try? JSONFileStore<AppPreferences>(url: environment.preferencesURL).save(prefs)
+        }
     }
 
     @MainActor func model() -> AppModel { AppModel(environment: environment) }

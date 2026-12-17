@@ -3,7 +3,7 @@
 # notes on each release. Install: brew install --cask filipebatista/tap/decache
 # Installing it also installs the `decache` command-line tool (Formula/decache-cli.rb).
 cask "decache" do
-  version "1.0.0-beta"
+  version "1.1.0-beta"
   sha256 "8fe26d78e3e56608a9f2eafa47817615053d1f33920880b02347981a66785d50"
 
   url "https://github.com/filipebatista/decache/releases/download/v#{version}/Decache-#{version}.dmg"

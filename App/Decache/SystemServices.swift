@@ -97,6 +97,11 @@ enum SystemActions {
         NSWorkspace.shared.open(url)
     }
 
+    static func copyToClipboard(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
     static func openFullDiskAccessSettings() {
         guard let url = URL(string: PermissionHint.fullDiskAccessSettingsURL) else { return }
         NSWorkspace.shared.open(url)

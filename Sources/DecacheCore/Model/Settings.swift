@@ -21,6 +21,8 @@ public struct Settings: Codable, Hashable, Sendable {
     /// Folders that contain projects. `~` is expanded against the scan's home directory.
     public var projectRoots: [String] = ["~/Projects", "~/StudioProjects", "~/AndroidStudioProjects"]
     public var enabledSections: Set<SectionID> = Set(SectionID.allCases)
+    /// Every section that existed when the settings were last saved (lets new sections default to on).
+    public var knownSections: Set<SectionID> = Set(SectionID.allCases)
 
     // Keep / idle thresholds
     public var keepIDEs: Int = 2
@@ -73,6 +75,14 @@ public struct Settings: Codable, Hashable, Sendable {
         let d = Settings()
         projectRoots = try c.decodeIfPresent([String].self, forKey: .projectRoots) ?? d.projectRoots
         enabledSections = try c.decodeIfPresent(Set<SectionID>.self, forKey: .enabledSections) ?? d.enabledSections
+        // A section added after the settings file was written is on when every section the file knew was on
+        // (the user never narrowed the list); otherwise it stays off until enabled under Settings → Sections.
+        // The file records the sections it knew, so a later "off" sticks.
+        let known = try c.decodeIfPresent(Set<SectionID>.self, forKey: .knownSections)
+            ?? Set(SectionID.allCases).subtracting(SectionID.addedLater)
+        let fresh = Set(SectionID.allCases).subtracting(known)
+        if !fresh.isEmpty, known.isSubset(of: enabledSections) { enabledSections.formUnion(fresh) }
+        knownSections = Set(SectionID.allCases)
         keepIDEs = try c.decodeIfPresent(Int.self, forKey: .keepIDEs) ?? d.keepIDEs
         keepKotlinNative = try c.decodeIfPresent(Int.self, forKey: .keepKotlinNative) ?? d.keepKotlinNative
         projectIdleDays = try c.decodeIfPresent(Int.self, forKey: .projectIdleDays) ?? d.projectIdleDays

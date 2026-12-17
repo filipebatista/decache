@@ -13,19 +13,28 @@
 
 Decache is a macOS app for Android, Kotlin Multiplatform and iOS developers. It finds old Gradle
 caches, unpacked IDEs, Kotlin/Native toolchains, stale build folders, emulators, simulators and
-Docker build cache, shows you everything it found, and removes only what you tick.
+Docker images and build cache, and Android SDK versions your projects no longer use. It shows you
+everything it found, and removes only what you tick.
 
 ## Screenshots
 
-These show sample data from Decache's demo mode, not a real scan.
+From a real scan on a developer Mac. Nothing in these was removed except where a screenshot says so.
 
 <p align="center">
-  <img src="docs/screenshots/results.jpg" width="720" alt="Results grouped by section, cleanable items first, with kept items folded under Show N kept">
+  <img src="docs/screenshots/welcome.jpg" width="720" alt="First-run welcome: choose whether removed items go to the Trash (recommended) or are deleted right away">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/clean-confirmation.jpg" width="480" alt="Confirmation sheet: Delete 49.2 GB, 16 items, cannot be undone">
-  <img src="docs/screenshots/settings.jpg" width="300" alt="Settings window, General tab: Trash or delete right away, low-space warning, menu bar options">
+  <img src="docs/screenshots/results.jpg" width="720" alt="Android SDK components: each row has one plain line, one Safe to delete pill and a size; Details shows how to recreate it">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/inline-delete.jpg" width="720" alt="A row that skips the Trash expands in place with what is lost, a red Delete permanently button and Cancel">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/clean-confirmation.jpg" width="480" alt="Confirmation sheet: Move 136 MB to the Trash">
+  <img src="docs/screenshots/settings.jpg" width="300" alt="Settings, General tab: Trash or delete right away, with per-section overrides">
 </p>
 
 
@@ -34,15 +43,22 @@ These show sample data from Decache's demo mode, not a real scan.
 Gradle-unpacked IDEs · unused Gradle versions · Kotlin/Native toolchains · JetBrains caches ·
 idle git worktrees · build output of inactive projects · npm/uv/pip/CocoaPods/Homebrew caches ·
 Xcode DerivedData and DeviceSupport · stale Android emulators and system images · stale iOS
-simulators · Docker build cache.
+simulators · Android SDK platforms, build-tools and NDKs that no project names · Docker (unused
+images by default; build cache and stopped containers if you ask).
 
 The newest versions and active projects are always kept.
 
 ## Safe by default
 
 - A scan never deletes anything. You review, tick and confirm.
-- Items that could cost you work, like worktrees with uncommitted changes, are never pre-selected.
-- Choose **Move to the Trash** or **Delete right away**, per section.
+- On first launch you choose what happens to removed items: **Move to the Trash** (recommended) or
+  **Delete right away**. Nothing can be removed before you choose. You can change it later, and override it per section.
+- Only items rated **Safe to delete** are ticked for you. Anything that may hold your own data, like an
+  emulator or a worktree with uncommitted changes, is marked **Review first** and starts unticked.
+- Items that skip the Trash say **No undo** on the row. Expanding one shows what is lost and asks again
+  with a red **Delete permanently** button.
+- Sections Decache can't read are shown as **Not available** (for example "Docker isn't running" or "No access to
+  Projects"), never as an empty result.
 - Gradle caches stay locked while a Gradle daemon is running.
 - Every run is logged to `~/Library/Logs/Decache/history.log`.
 
@@ -83,6 +99,11 @@ Tests: `swift test`.
 
 ```sh
 brew install --cask filipebatista/tap/decache-cli   # command only; or from source: make install
+```
+
+If macOS blocks `decache` the first time, run `xattr -dr com.apple.quarantine "$(which decache)"`, or allow it under System Settings → Privacy & Security → Open Anyway.
+
+```sh
 decache            # lists what it would remove
 decache --apply    # removes it (add --trash to use the Trash)
 ```
