@@ -192,9 +192,12 @@ jobs:
       - name: Update Homebrew tap
         if: env.HOMEBREW_TAP_TOKEN != ''
         run: |
-          mkdir -p tap/Casks tap/Formula
+          mkdir -p tap/Casks
           cp Homebrew/decache.rb tap/Casks/decache.rb
-          cp Homebrew/decache-cli.rb tap/Formula/decache-cli.rb
+          # The CLI is a cask too (see the header of Homebrew/decache-cli.rb).
+          cp Homebrew/decache-cli.rb tap/Casks/decache-cli.rb
+          # An earlier version of this step put the CLI cask in Formula/, where brew can't load it.
+          git -C tap rm -q --ignore-unmatch Formula/decache-cli.rb
 
           VERSION="$VERSION" SHA256="$SHA256" perl -pi -e '
             s/^  version "[^"]*"/  version "$ENV{VERSION}"/;
@@ -205,14 +208,14 @@ jobs:
             s|/v[^/]+/decache-[^/]+-macos\.zip|/v$ENV{VERSION}/decache-$ENV{VERSION}-macos.zip|;
             s/^  version "[^"]*"/  version "$ENV{VERSION}"/;
             s/^  sha256 "[^"]*"/  sha256 "$ENV{CLI_SHA256}"/;
-          ' tap/Formula/decache-cli.rb
+          ' tap/Casks/decache-cli.rb
 
-          ruby -c tap/Casks/decache.rb tap/Formula/decache-cli.rb
+          ruby -c tap/Casks/decache.rb tap/Casks/decache-cli.rb
 
           cd tap
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Casks/decache.rb Formula/decache-cli.rb
+          git add -A Casks Formula
           if git diff --cached --quiet; then
             echo "Homebrew tap already up to date for v$VERSION"
           else
