@@ -4,7 +4,7 @@
 # Installing it also installs the `decache` command-line tool (Casks/decache-cli.rb).
 cask "decache" do
   version "1.1.1-beta"
-  sha256 "8fe26d78e3e56608a9f2eafa47817615053d1f33920880b02347981a66785d50"
+  sha256 "01d779fc2d69f22f531738fff2b3e2a3b6d0fd8c9261329c4cabc5e0bed5a2d7"
 
   url "https://github.com/filipebatista/decache/releases/download/v#{version}/Decache-#{version}.dmg"
   name "Decache"

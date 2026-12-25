@@ -4,7 +4,7 @@
 # notes on each release. Install: brew install --cask filipebatista/tap/decache-cli
 cask "decache-cli" do
   version "1.1.1-beta"
-  sha256 "1b7ca1ddebbd189054c5b05a983e79e97a6f4b91c7735351d62ce9c3aff4557a"
+  sha256 "e6fb54699ec1c608a556f86c173793a02a643fdca63d9ab2e736967b5a5bc72b"
 
   url "https://github.com/filipebatista/decache/releases/download/v1.1.1-beta/decache-1.1.1-beta-macos.zip"
   name "Decache command-line tool"
