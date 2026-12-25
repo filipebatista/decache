@@ -101,6 +101,30 @@ struct AppModelTests {
         #expect(model.sections.isEmpty)
     }
 
+    /// Cancel Scan also stops the work, whether the scan came from the window or the weekly schedule.
+    @Test(arguments: [true, false]) func cancelScanCancelsTheWork(inBackground: Bool) async {
+        let base = Fixture(scanners: [])
+        let (stopped, continuation) = AsyncStream<Bool>.makeStream()
+        var env = base.environment
+        env.services = EngineServices(
+            scan: { _, _, _ in
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                continuation.yield(Task.isCancelled)
+                return ScanReport(sections: [], freeSpaceBefore: nil, gradleDaemonsRunning: false, finishedAt: Date())
+            },
+            execute: base.environment.services.execute,
+            sectionCount: { _ in 11 }, freeSpace: { nil }, runner: base.runner)
+        let model = AppModel(environment: env)
+        let background = inBackground ? Task { await model.runBackgroundScan() } : nil
+        if !inBackground { model.startScan() }
+        while model.phase != .scanning { await Task.yield() }
+        model.cancelScan()
+        var results = stopped.makeAsyncIterator()
+        #expect(await results.next() == true)
+        #expect(await background?.value == nil)
+        #expect(model.phase == .idle)
+    }
+
     // MARK: Execution
 
     @Test func cleanDeletesSelectedItemsAndLogsHistory() async throws {

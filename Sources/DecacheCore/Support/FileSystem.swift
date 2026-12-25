@@ -91,6 +91,7 @@ public struct FileSystem: Sendable {
         for part in pattern.split(separator: "/").map(String.init) {
             var next: [URL] = []
             for dir in current {
+                if Task.isCancelled { return [] }
                 if part.contains("*") {
                     let regex = "^" + NSRegularExpression.escapedPattern(for: part).replacingOccurrences(of: "\\*", with: ".*") + "$"
                     for c in children(dir) where c.lastPathComponent.range(of: regex, options: .regularExpression) != nil {

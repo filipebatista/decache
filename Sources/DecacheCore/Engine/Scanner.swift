@@ -51,6 +51,7 @@ public protocol CleanupScanner: Sendable {
 
     /// Find candidates, kept items and info for this section.
     /// Items with a `path` and `bytes == 0` are measured by the engine afterwards.
+    /// When the task is cancelled, stop soon and return anything: a cancelled scan's results are never used.
     func scan(_ context: ScanContext) async -> ScanOutput
 
     /// True when only a new scan can tell whether an item is still unused, because that depends on what the

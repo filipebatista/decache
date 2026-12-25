@@ -16,6 +16,7 @@ public struct WorktreeScanner: CleanupScanner {
         var items: [CleanupItem] = []
 
         for repo in ProjectDiscovery.repositories(in: ProjectDiscovery.roots(context), fileSystem: context.fileSystem) {
+            if Task.isCancelled { break }
             // Registrations whose folder is already gone. `prune -n` is a dry run.
             if await git.hasStaleWorktreeEntries(repo) {
                 items.append(CleanupItem(
@@ -30,6 +31,7 @@ public struct WorktreeScanner: CleanupScanner {
             guard !linked.isEmpty else { continue }
             let base = await git.defaultBranch(of: repo)
             for entry in linked {
+                if Task.isCancelled { break }
                 let wt = ProjectDiscovery.canonical(entry.path)
                 guard context.fileSystem.isDirectory(wt) else { continue }
                 items.append(await evaluate(entry, at: wt, repository: repo, base: base, context))

@@ -68,6 +68,7 @@ enum ProjectDiscovery {
 
         // `depth` is the folder's depth below the root; its `.git` would be at `depth + 1`.
         func search(_ dir: URL, depth: Int) {
+            if Task.isCancelled { return }
             let children = fs.childDirectories(dir)    // symlinks are not followed
             if children.contains(where: { $0.lastPathComponent == ".git" }) {
                 found.insert(dir.path)
@@ -117,7 +118,7 @@ enum ProjectDiscovery {
         let pruned: Set<String> = ["node_modules", ".git", ".gradle", ".idea", "Pods"]
         var result: [URL] = []
         func walk(_ dir: URL, depth: Int, limit: Int, buildLogic: Bool, inSources: Bool) {
-            guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return }
+            guard !Task.isCancelled, let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return }
             for name in names.sorted() {
                 let url = dir.appendingPathComponent(name)
                 if fs.isDirectory(url) {
@@ -147,6 +148,7 @@ enum ProjectDiscovery {
         var byPath: [String: Checkout] = [:]
 
         for repo in repositories(in: roots, fileSystem: fs) {
+            if Task.isCancelled { break }
             byPath[repo.path] = Checkout(url: repo, kind: .repository)
             for entry in await context.git.worktrees(of: repo) where !entry.isMain && !entry.isBare {
                 let wt = canonical(entry.path)

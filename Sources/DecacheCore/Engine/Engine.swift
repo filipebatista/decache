@@ -84,7 +84,8 @@ public struct Engine: Sendable {
     }
 
     /// Scan the enabled sections concurrently. `onSection` is called as each section finishes
-    /// (on an arbitrary task) so a UI can show results progressively.
+    /// (on an arbitrary task) so a UI can show results progressively. Cancelling the task stops the disk work
+    /// within moments (a tool that is already running finishes first); the report is then incomplete, so drop it.
     public func scan(_ baseContext: ScanContext,
                      sections: Set<SectionID>? = nil,
                      onSection: (@Sendable (SectionResult) -> Void)? = nil) async -> ScanReport {
@@ -115,6 +116,7 @@ public struct Engine: Sendable {
                 }
             }
             for await result in group {
+                if Task.isCancelled { continue }
                 results[result.section] = result
                 onSection?(result)
             }

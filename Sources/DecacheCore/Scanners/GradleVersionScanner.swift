@@ -85,7 +85,7 @@ public struct GradleVersionScanner: CleanupScanner {
     static func wrapperFiles(under root: URL, _ fs: FileSystem) -> [URL] {
         var result: [URL] = []
         func walk(_ dir: URL, depth: Int) {
-            guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return }
+            guard !Task.isCancelled, let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return }
             for name in names.sorted() {
                 let url = dir.appendingPathComponent(name)
                 if fs.isDirectory(url) {

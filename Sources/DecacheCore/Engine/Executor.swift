@@ -58,7 +58,7 @@ public struct Executor: Sendable {
         for (index, item) in runnable.enumerated() {
             if Task.isCancelled { cancelled = true; break }
             onEvent?(.started(item, index: index, total: runnable.count))
-            let result = await perform(item, context, rescans: &rescans)
+            guard let result = await perform(item, context, rescans: &rescans) else { cancelled = true; break }
             switch result.outcome {
             case .deleted, .ran: freed += item.bytes
             case .trashed: trashed += item.bytes
@@ -83,8 +83,9 @@ public struct Executor: Sendable {
         return match?.disposition == .remove ? nil : match?.detail ?? "it is no longer offered for removal"
     }
 
+    /// `nil` when the run was cancelled before the item was touched.
     func perform(_ item: CleanupItem, _ ctx: ScanContext,
-                 rescans: inout [SectionID: [CleanupItem]]) async -> ItemResult {
+                 rescans: inout [SectionID: [CleanupItem]]) async -> ItemResult? {
         guard let action = item.action else { return ItemResult(item: item, outcome: .skipped("nothing to do"), notes: []) }
         let scanner = engine.scanner(for: item.section)
         if let scanner {
@@ -100,6 +101,9 @@ public struct Executor: Sendable {
         if item.section.needsGradleIdle, await Engine.gradleDaemonsRunning(ctx.runner) {
             return ItemResult(item: item, outcome: .skipped("a Gradle daemon is running"), notes: [])
         }
+
+        // The checks above read less of the disk once the task is cancelled, so their "nothing uses it" can't be trusted.
+        if Task.isCancelled { return nil }
 
         let useTrash = action.canUseTrash && ctx.settings.deletionMode(for: item.section) == .trash
         var notes: [String] = []

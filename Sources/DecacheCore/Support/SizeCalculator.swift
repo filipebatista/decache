@@ -6,7 +6,8 @@ import Glibc
 #endif
 
 /// Measures allocated disk usage like `du -sk` (blocks actually used, symlinks not followed,
-/// hard links counted once per measurement).
+/// hard links counted once per measurement). When the task is cancelled it stops early, so the size is then too small:
+/// only use it if the task is still running.
 public struct SizeCalculator: Sendable {
     public init() {}
 
@@ -50,7 +51,7 @@ public struct SizeCalculator: Sendable {
         total += Int64(st.st_blocks) * 512
         guard mode == S_IFDIR, let dir = opendir(path) else { return total }
         defer { closedir(dir) }
-        while let entry = readdir(dir) {
+        while !Task.isCancelled, let entry = readdir(dir) {
             let name = withUnsafePointer(to: entry.pointee.d_name) {
                 $0.withMemoryRebound(to: CChar.self, capacity: Int(NAME_MAX) + 1) { String(cString: $0) }
             }

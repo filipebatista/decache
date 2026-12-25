@@ -18,6 +18,7 @@ public struct ProjectBuildScanner: CleanupScanner {
         var items: [CleanupItem] = []
 
         for checkout in checkouts {
+            if Task.isCancelled { break }
             let last = await ProjectDiscovery.lastActivity(of: checkout.url, context)
             let idle = context.daysSince(last)
             let active = idle < settings.projectIdleDays
@@ -105,7 +106,7 @@ public struct ProjectBuildScanner: CleanupScanner {
                               includeSandboxes: Bool, fileSystem fs: FileSystem) -> [URL] {
         var found: [URL] = []
         var pending = [checkout]
-        while let dir = pending.popLast() {
+        while !Task.isCancelled, let dir = pending.popLast() {
             let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
             let siblings = Set(names)
             for name in names {

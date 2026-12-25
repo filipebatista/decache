@@ -219,7 +219,9 @@ public final class AppModel {
     /// Scan and wait for the result.
     public func scan() async {
         guard let gen = beginScan() else { return }
-        await runScan(generation: gen)
+        let task = Task { await self.runScan(generation: gen) }
+        scanTask = task   // so that Cancel Scan stops a background scan too
+        await task.value
     }
 
     public func cancelScan() {
