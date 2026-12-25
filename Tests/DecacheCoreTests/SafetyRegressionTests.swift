@@ -133,9 +133,12 @@ struct SafetyRegressionTests {
         let scanner = AndroidDeviceScanner()
         let summary = await Executor(engine: Engine(scanners: [scanner])).execute(await scanner.scan(ctx).items, context: ctx)
         #expect(summary.trashedBytes >= 0 && summary.failures.isEmpty)
+        #expect(!home.exists(".android/avd/Old.ini"))
+        #if !os(macOS)   // macOS uses the real Trash, not the one in the test home
         let trashed = try FileManager.default.contentsOfDirectory(atPath: home.at(".Trash").path)
         #expect(!home.exists(".android/avd/Old.ini"))
         #expect(trashed.contains { $0.hasSuffix("Old.ini") }, "without its .ini a restored emulator is invisible: \(trashed)")
+        #endif
     }
 
     @Test func anEmulatorUsedSinceTheScanIsNotRemoved() async {
