@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest release receives fixes. Right now that is 1.1.0-beta.
+Only the latest release receives fixes. Right now that is 1.1.1-beta.
 
 ## Reporting a vulnerability
 
@@ -29,7 +29,7 @@ Gradle or other tools Decache calls, which should be reported to those projects.
 Release notes list the SHA-256 of the DMG and the command-line zip. Check them after downloading:
 
 ```sh
-shasum -a 256 Decache-1.1.0-beta.dmg decache-1.1.0-beta-macos.zip
+shasum -a 256 Decache-1.1.1-beta.dmg decache-1.1.1-beta-macos.zip
 ```
 
 Builds that aren't signed with an Apple Developer ID are blocked on first launch. See the README
