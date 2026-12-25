@@ -46,7 +46,10 @@ enum ProjectDiscovery {
     static func isLinkedWorktree(_ url: URL, fileSystem fs: FileSystem) -> Bool {
         let dotGit = url.appendingPathComponent(".git")
         guard fs.exists(dotGit), !fs.isDirectory(dotGit), let text = fs.readText(dotGit) else { return false }
-        return text.hasPrefix("gitdir:") && text.contains("/worktrees/")
+        // "…/worktrees/<name>" and nothing after it: a submodule of a linked worktree points deeper,
+        // into ".git/worktrees/<name>/modules/<submodule>".
+        guard text.hasPrefix("gitdir:"), let r = text.range(of: "/worktrees/", options: .backwards) else { return false }
+        return !text[r.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines).contains("/")
     }
 
     /// The project roots that exist, canonicalised.
@@ -82,6 +85,56 @@ enum ProjectDiscovery {
             search(root, depth: 0)
         }
         return found.sorted().map { URL(fileURLWithPath: $0) }
+    }
+
+    /// A git checkout (clone or linked worktree) inside `folder`, if there is one within
+    /// `repositorySearchDepth` levels. Submodules don't count: they belong to the checkout around them.
+    static func nestedCheckout(in folder: URL, fileSystem fs: FileSystem) -> URL? {
+        func search(_ dir: URL, depth: Int) -> URL? {
+            for child in fs.childDirectories(dir) {
+                let name = child.lastPathComponent
+                if name == ".git" || name == "node_modules" || name == "build" { continue }
+                if fs.isDirectory(child.appendingPathComponent(".git")) || isLinkedWorktree(child, fileSystem: fs) { return child }
+                if depth < repositorySearchDepth, let found = search(child, depth: depth + 1) { return found }
+            }
+            return nil
+        }
+        return search(folder, depth: 1)
+    }
+
+    // MARK: Build files
+
+    /// Folders that hold a project's own build logic (convention plugins, `Versions.kt`).
+    static func isBuildLogic(_ name: String) -> Bool {
+        let n = name.lowercased().filter { $0 != "-" && $0 != "_" }
+        return n == "buildsrc" || n.hasPrefix("buildlogic") || n.hasPrefix("conventionplugin")
+    }
+
+    /// Files that say which SDK, NDK or Kotlin version a project needs: Gradle scripts, version catalogs and
+    /// `gradle.properties` at most `maxDepth` levels below `root`, plus the sources of its build logic, whose
+    /// package folders go deeper. Build output and tooling folders are skipped; symlinks are not followed.
+    static func buildFiles(under root: URL, maxDepth: Int = 6, _ fs: FileSystem) -> [URL] {
+        let pruned: Set<String> = ["node_modules", ".git", ".gradle", ".idea", "Pods"]
+        var result: [URL] = []
+        func walk(_ dir: URL, depth: Int, limit: Int, buildLogic: Bool, inSources: Bool) {
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return }
+            for name in names.sorted() {
+                let url = dir.appendingPathComponent(name)
+                if fs.isDirectory(url) {
+                    // `build` is output, except as a package name inside build-logic sources (com/acme/build).
+                    guard depth < limit, !pruned.contains(name), name != "build" || inSources else { continue }
+                    let entersLogic = !buildLogic && isBuildLogic(name)
+                    walk(url, depth: depth + 1, limit: entersLogic ? depth + 12 : limit,
+                         buildLogic: buildLogic || entersLogic, inSources: inSources || (buildLogic && name == "src"))
+                } else if name == "gradle.properties" || name.hasSuffix(".gradle") || name.hasSuffix(".gradle.kts")
+                            || name.hasSuffix(".versions.toml")
+                            || (buildLogic && [".kt", ".java", ".groovy"].contains(where: name.hasSuffix)) {
+                    result.append(url)
+                }
+            }
+        }
+        walk(root, depth: 1, limit: maxDepth, buildLogic: false, inSources: false)
+        return result
     }
 
     // MARK: Checkouts

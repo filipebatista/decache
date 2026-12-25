@@ -44,7 +44,7 @@ public struct IOSSimulatorScanner: CleanupScanner {
     }
 
     static func listDevices(_ runner: any ProcessRunning) async -> [(runtime: String, device: Device)]? {
-        guard let out = await runner.output("xcrun", ["simctl", "list", "devices", "--json"]) else { return nil }
+        guard let out = await runner.output("xcrun", ["simctl", "list", "devices", "--json"], timeout: 60) else { return nil }
         return parseDevices(out)
     }
 
@@ -106,7 +106,7 @@ public struct IOSSimulatorScanner: CleanupScanner {
         }
 
         // Runtimes: report only.
-        if let r = try? await context.runner.run("xcrun", ["simctl", "runtime", "list"]), r.succeeded {
+        if let r = try? await context.runner.run("xcrun", ["simctl", "runtime", "list"], timeout: 60), r.succeeded {
             let platforms = ["iOS", "watchOS", "tvOS", "visionOS"]
             for raw in r.lines {
                 let line = raw.trimmingCharacters(in: .whitespaces)

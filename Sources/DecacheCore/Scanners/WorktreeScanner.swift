@@ -44,7 +44,8 @@ public struct WorktreeScanner: CleanupScanner {
         // Must come first: it reads the index modification date, which a later git command could refresh.
         let last = await git.lastActivity(of: wt)
         let idle = context.daysSince(last)
-        let dirty = await git.uncommittedCount(in: wt)            // --no-optional-locks: never writes the index
+        let status = await git.uncommittedCount(in: wt)           // --no-optional-locks: never writes the index
+        let dirty = status ?? 0
         var merged = false
         if let base { merged = await git.isHeadMerged(in: wt, into: base) }
         let unpushed = await git.unpushedCount(in: wt, base: base)
@@ -54,9 +55,18 @@ public struct WorktreeScanner: CleanupScanner {
         let baseName = base ?? "the default branch"
         let idleText = ProjectDiscovery.idleText(idle, last: last)
 
+        // Removing a folder takes everything in it along. Another checkout inside (usually in an ignored folder, so
+        // `git status` calls this one clean) has its own work: it must be handled first, in every mode.
+        if let inner = ProjectDiscovery.nestedCheckout(in: wt, fileSystem: context.fileSystem) {
+            return .kept(.worktrees, path: wt, title: title, detail: "contains another checkout (\(inner.lastPathComponent))", lastUsed: last)
+        }
+
         let detail: String
         let risk: Risk
         if !context.settings.allWorktrees {
+            if status == nil {
+                return .kept(.worktrees, path: wt, title: title, detail: "git can't read its status", lastUsed: last)
+            }
             if let reason = keepReason(locked: entry.isLocked, dirty: dirty, merged: merged, unpushed: unpushed,
                                        idle: idle, base: baseName, idleDays: context.settings.worktreeIdleDays) {
                 return .kept(.worktrees, path: wt, title: title, detail: reason, lastUsed: last)
@@ -73,17 +83,19 @@ public struct WorktreeScanner: CleanupScanner {
                 parts.append("\(ProjectDiscovery.plural(unpushed, "unpushed commit")) \(unpushed == 1 ? "stays" : "stay") on branch \(branch)")
             }
             if dirty > 0 { parts.append("\(ProjectDiscovery.plural(dirty, "uncommitted file"))") }
+            if status == nil { parts.append("git can't tell if it has uncommitted files") }
             detail = parts.joined(separator: " · ")
-            risk = dirty > 0 ? .dataLoss : .none
+            risk = dirty > 0 || status == nil ? .dataLoss : .none
         }
 
         let removal = WorktreeRemoval(
             repository: repo, worktree: wt, branch: branch, locked: entry.isLocked,
-            needsForce: dirty > 0 || entry.isLocked,
+            needsForce: dirty > 0 || status == nil || entry.isLocked,
             // `git branch -d` only deletes merged branches anyway; we only ask for it when merged.
             deleteBranchAfter: context.settings.deleteMergedBranches && merged && branch != nil)
         return CleanupItem(section: .worktrees, title: title, detail: detail, disposition: .remove, risk: risk,
-                           action: .removeWorktree(removal), path: wt, lastUsed: last)
+                           action: .removeWorktree(removal), path: wt, lastUsed: last,
+                           consequence: "Removes this worktree's folder, including files git ignores in it, such as .env or local.properties. Its commits stay in the repository.")
     }
 
     /// Why a worktree is kept under the default rules, checked in the script's order; nil = candidate.
@@ -101,6 +113,9 @@ public struct WorktreeScanner: CleanupScanner {
     public func revalidate(_ item: CleanupItem, in context: ScanContext) async -> Revalidation {
         guard case .removeWorktree(let w)? = item.action else { return .ok }
         guard context.fileSystem.exists(w.worktree) else { return .gone }
+        if ProjectDiscovery.nestedCheckout(in: w.worktree, fileSystem: context.fileSystem) != nil {
+            return .changed("it now contains another checkout")
+        }
         // With --all-worktrees the user accepted dirty/locked worktrees; the removal already uses force.
         guard !context.settings.allWorktrees else { return .ok }
 
@@ -108,7 +123,9 @@ public struct WorktreeScanner: CleanupScanner {
         let entry = await context.git.worktrees(of: w.repository)
             .first { ProjectDiscovery.canonical($0.path).path == wtPath }
         if entry?.isLocked == true && !w.locked { return .changed("the worktree is now locked") }
-        let dirty = await context.git.uncommittedCount(in: w.worktree)
+        guard let dirty = await context.git.uncommittedCount(in: w.worktree) else {
+            return .changed("git can't read its status")
+        }
         if dirty > 0 && !w.needsForce {
             return .changed("\(ProjectDiscovery.plural(dirty, "uncommitted/untracked file")) since the scan")
         }

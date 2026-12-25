@@ -45,3 +45,27 @@ struct PreselectionTests {
         #expect(!titles.contains("emulator"))
     }
 }
+
+@Suite("Quick Clean and old results")
+@MainActor
+struct QuickCleanFreshnessTests {
+    /// A weekly scan that runs while old results are on screen refreshes the saved summary, not those results.
+    @Test func aBackgroundScanDoesNotMakeOldResultsQuickCleanable() async {
+        let home = TempHome()
+        let fx = Fixture(scanners: Sample.scanners(home), home: home)
+        let model = fx.model()
+        await model.scan()
+        #expect(model.quickCleanSummary(now: fx.clock.now) != nil)
+        fx.clock.advance(hours: 24 * 8)
+        #expect(model.quickCleanSummary(now: fx.clock.now) == nil)
+        _ = await model.runBackgroundScan()
+        #expect(model.quickCleanSummary(now: fx.clock.now) == nil)
+    }
+
+    /// After an unreadable settings file the deletion mode falls back to a default the user never picked.
+    @Test func unreadableSettingsAskForTheDeletionModeAgain() {
+        let fx = Fixture(scanners: [])
+        fx.home.file("Support/settings.json", contents: "{ this is not json")
+        #expect(fx.model().needsWelcome)
+    }
+}

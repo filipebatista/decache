@@ -80,6 +80,9 @@ public final class AppModel {
     @ObservationIgnored private var executeTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var arrivedSections: Set<SectionID> = []
+    /// When the results on screen were scanned. `state.lastScanDate` is no substitute: a weekly scan that runs
+    /// while results are open refreshes that date, but not the results.
+    @ObservationIgnored private var resultsDate: Date?
     @ObservationIgnored private var freeSpaceBeforeRun: Int64?
     @ObservationIgnored private var runSettings = Settings()
 
@@ -102,7 +105,11 @@ public final class AppModel {
             warnings.append("The settings file couldn't be read, so the defaults are used"
                             + (backup.map { " (the old file was kept as \($0.lastPathComponent))." } ?? "."))
         }
-        storedPreferences = preferencesStore.load() ?? AppPreferences()
+        var preferences = preferencesStore.load() ?? AppPreferences()
+        // The defaults delete right away. If the user's choice was lost with the settings file, ask again
+        // rather than turn "move to the Trash" into a permanent delete.
+        if !warnings.isEmpty { preferences.hasChosenDeletionMode = false }
+        storedPreferences = preferences
         state = stateStore.load() ?? AppState()
         self.warnings = warnings
     }
@@ -257,6 +264,7 @@ public final class AppModel {
 
     private func finishScan(_ report: ScanReport) {
         self.report = report
+        resultsDate = environment.now()
         sections = report.sections
         for s in report.sections where !arrivedSections.contains(s.section) {
             selection.addDefaults(for: s.items, now: environment.now())
@@ -415,7 +423,7 @@ public final class AppModel {
     public static let quickCleanMaxScanAge: TimeInterval = 24 * 3600
 
     public func hasRecentScan(now: Date) -> Bool {
-        guard report != nil, let last = state.lastScanDate else { return false }
+        guard report != nil, let last = resultsDate else { return false }
         return now.timeIntervalSince(last) < Self.quickCleanMaxScanAge
     }
 
@@ -519,7 +527,7 @@ public final class AppModel {
         if low { header += " · low space" }
 
         let lastScan: String
-        if let date = state.lastScanDate {
+        if let date = report != nil ? resultsDate : state.lastScanDate {
             let bytes = report != nil ? candidateBytes : (state.lastScanCandidateBytes ?? 0)
             lastScan = "\(ByteFormat.string(bytes)) can be freed · scanned \(RelativeTime.string(from: date, to: now))"
         } else {

@@ -74,11 +74,16 @@ public struct Settings: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = Settings()
         projectRoots = try c.decodeIfPresent([String].self, forKey: .projectRoots) ?? d.projectRoots
-        enabledSections = try c.decodeIfPresent(Set<SectionID>.self, forKey: .enabledSections) ?? d.enabledSections
+        // Sections are read by name and unknown ones dropped: a file saved by a newer version must not
+        // make the whole file unreadable, which would also lose the Trash choice.
+        func sectionSet(_ key: CodingKeys) throws -> Set<SectionID>? {
+            try c.decodeIfPresent([String].self, forKey: key).map { Set($0.compactMap(SectionID.init(rawValue:))) }
+        }
+        enabledSections = try sectionSet(.enabledSections) ?? d.enabledSections
         // A section added after the settings file was written is on when every section the file knew was on
         // (the user never narrowed the list); otherwise it stays off until enabled under Settings → Sections.
         // The file records the sections it knew, so a later "off" sticks.
-        let known = try c.decodeIfPresent(Set<SectionID>.self, forKey: .knownSections)
+        let known = try sectionSet(.knownSections)
             ?? Set(SectionID.allCases).subtracting(SectionID.addedLater)
         let fresh = Set(SectionID.allCases).subtracting(known)
         if !fresh.isEmpty, known.isSubset(of: enabledSections) { enabledSections.formUnion(fresh) }
@@ -96,7 +101,13 @@ public struct Settings: Codable, Hashable, Sendable {
         cleanDevices = try c.decodeIfPresent(Bool.self, forKey: .cleanDevices) ?? d.cleanDevices
         dockerMode = try c.decodeIfPresent(DockerMode.self, forKey: .dockerMode) ?? d.dockerMode
         deletionMode = try c.decodeIfPresent(DeletionMode.self, forKey: .deletionMode) ?? d.deletionMode
-        deletionOverrides = try c.decodeIfPresent([SectionID: DeletionMode].self, forKey: .deletionOverrides) ?? d.deletionOverrides
+        // Stored as a flat list: section, mode, section, mode…
+        let overrides = try c.decodeIfPresent([String].self, forKey: .deletionOverrides) ?? []
+        for i in stride(from: 0, to: overrides.count - 1, by: 2) {
+            if let section = SectionID(rawValue: overrides[i]), let mode = DeletionMode(rawValue: overrides[i + 1]) {
+                deletionOverrides[section] = mode
+            }
+        }
         lowSpaceWarningGB = try c.decodeIfPresent(Int.self, forKey: .lowSpaceWarningGB) ?? d.lowSpaceWarningGB
         weeklyScan = try c.decodeIfPresent(Bool.self, forKey: .weeklyScan) ?? d.weeklyScan
     }
@@ -113,6 +124,9 @@ public struct Paths: Sendable, Hashable {
     public var pluginVerifierIDEs: URL
     public var jetbrainsCaches: URL
     public var jetbrainsLogs: URL
+    /// Android Studio's caches and logs live here.
+    public var googleCaches: URL
+    public var googleLogs: URL
     public var derivedData: URL
     public var deviceSupport: URL
     public var trash: URL
@@ -127,6 +141,8 @@ public struct Paths: Sendable, Hashable {
         pluginVerifierIDEs = home.appendingPathComponent(".pluginVerifier/ides")
         jetbrainsCaches = home.appendingPathComponent("Library/Caches/JetBrains")
         jetbrainsLogs = home.appendingPathComponent("Library/Logs/JetBrains")
+        googleCaches = home.appendingPathComponent("Library/Caches/Google")
+        googleLogs = home.appendingPathComponent("Library/Logs/Google")
         derivedData = home.appendingPathComponent("Library/Developer/Xcode/DerivedData")
         deviceSupport = home.appendingPathComponent("Library/Developer/Xcode/iOS DeviceSupport")
         trash = home.appendingPathComponent(".Trash")

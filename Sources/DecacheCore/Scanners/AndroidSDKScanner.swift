@@ -3,7 +3,7 @@ import Foundation
 /// Android SDK parts (platforms, build-tools, NDK) that none of your projects names.
 ///
 /// Projects say what they need in their Gradle files: `compileSdk`, `ndkVersion`, `buildToolsVersion`
-/// (also through `libs.versions.toml` and `gradle.properties`). What a project names is kept; the rest is
+/// (also through version catalogs, `gradle.properties` and convention plugins in `buildSrc` or `build-logic`). What a project names is kept; the rest is
 /// offered for removal. The Android Gradle Plugin picks default build-tools and NDK versions when a project
 /// names none, so the newest of each (two build-tools) is kept too. Everything removed here is downloaded
 /// again by Android Studio or Gradle the first time a project needs it.
@@ -11,14 +11,6 @@ public struct AndroidSDKScanner: CleanupScanner {
     public let section: SectionID = .androidSDK
 
     public init() {}
-
-    /// Folders not descended into while looking for Gradle files.
-    static let prunedDirectories: Set<String> = ["node_modules", "build", ".git", ".gradle", ".idea", "Pods"]
-    static let maxDepth = 6
-    static let gradleFileNames: Set<String> = [
-        "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts",
-        "libs.versions.toml", "gradle.properties",
-    ]
 
     /// Kept even when no project names them (the plugin's defaults).
     static let keepNewestBuildTools = 2
@@ -48,7 +40,7 @@ public struct AndroidSDKScanner: CleanupScanner {
 
     // compileSdk = 35 · compileSdk 34 · compileSdkVersion 33 · compileSdkVersion("android-34")
     // android-compileSdk = "35" (version catalog)
-    private static let compileSdk = regex(#"compile[-_]?sdk(?:[-_]?version)?\s*(?:[=:(]\s*|\s+)["']?(?:android-)?(\d{2,3})\b"#)
+    private static let compileSdk = regex(#"compile[-_]?sdk(?:[-_]?version)?(?:\s*:\s*Int)?\s*(?:[=:(]\s*|\s+)["']?(?:android-)?(\d{2,3})\b"#)
     // compileSdk { version = release(36) }
     private static let compileSdkRelease = regex(#"compileSdk\s*\{[^}]*?release\(\s*(\d{2,3})"#)
     // ndkVersion = "27.0.12077973" · ndkVersion "25.1.8937393" · ndk-version = "26.1.10909125"
@@ -74,25 +66,6 @@ public struct AndroidSDKScanner: CleanupScanner {
         return result
     }
 
-    /// Gradle files at most `maxDepth` levels below `root`, skipping build output and tooling folders.
-    /// Symlinked folders are not followed.
-    static func gradleFiles(under root: URL, _ fs: FileSystem) -> [URL] {
-        var result: [URL] = []
-        func walk(_ dir: URL, depth: Int) {
-            guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return }
-            for name in names.sorted() {
-                let url = dir.appendingPathComponent(name)
-                if fs.isDirectory(url) {
-                    if depth < maxDepth, !prunedDirectories.contains(name) { walk(url, depth: depth + 1) }
-                } else if gradleFileNames.contains(name) {
-                    result.append(url)
-                }
-            }
-        }
-        walk(root, depth: 1)
-        return result
-    }
-
     // MARK: Scan
 
     public func scan(_ context: ScanContext) async -> ScanOutput {
@@ -102,7 +75,7 @@ public struct AndroidSDKScanner: CleanupScanner {
 
         var refs = References()
         for root in context.projectRoots {
-            for file in Self.gradleFiles(under: root, fs) {
+            for file in ProjectDiscovery.buildFiles(under: root, fs) {
                 refs.merge(Self.references(inGradleFile: fs.readText(file) ?? ""))
             }
         }

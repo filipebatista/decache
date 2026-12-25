@@ -77,6 +77,9 @@ public struct AndroidDeviceScanner: CleanupScanner {
         let fs = context.fileSystem
         guard fs.exists(path) else { return .gone }
         if path.pathExtension == "avd", Self.isRunning(path, fs) { return .changed("running") }
+        // Started and closed again since the scan: no lock left, but newer files.
+        if path.pathExtension == "avd", let seen = item.lastUsed, let now = fs.newestModificationDate(in: path),
+           now.timeIntervalSince(seen) > 1 { return .changed("used since the scan") }
         return .ok
     }
 
@@ -89,7 +92,9 @@ public struct AndroidDeviceScanner: CleanupScanner {
 
         if path.pathExtension == "avd", parent.path == avdHome.path {
             let ini = avdHome.appendingPathComponent(path.deletingPathExtension().lastPathComponent + ".ini")
-            if fs.exists(ini) { try? fs.remove(ini) }
+            guard fs.exists(ini) else { return }
+            // The emulator is only listed with its .ini, so in Trash mode it has to be recoverable too.
+            if context.settings.deletionMode(for: section) == .trash { _ = try? fs.trash(ini) } else { try? fs.remove(ini) }
             return
         }
         // system-images/<api>/<tag>/<abi>: tidy up <tag> and <api> when empty, never above system-images.

@@ -7,6 +7,13 @@ public struct DockerScanner: CleanupScanner {
 
     public init() {}
 
+    /// Shown in report-only mode. The command line replaces it, since it has no Settings.
+    public static let reportOnlyNote = "Docker is set to offer unused images only. Change this in Settings."
+
+    /// `docker info` can hang for good while Docker Desktop starts or is stuck; a scan must still finish.
+    static let infoTimeout: TimeInterval = 20
+    static let listTimeout: TimeInterval = 60
+
     /// One line of `docker system df --format '{{json .}}'`.
     struct DFRow: Decodable, Equatable {
         var type: String
@@ -51,14 +58,19 @@ public struct DockerScanner: CleanupScanner {
         guard runner.locate("docker") != nil else {
             return ScanOutput(notes: ["Docker isn't installed"], unavailable: "Docker isn't installed")
         }
-        guard let info = try? await runner.run("docker", ["info"]), info.succeeded else {
+        let info = try? await runner.run("docker", ["info"], timeout: Self.infoTimeout)
+        if info?.timedOut == true {
+            return ScanOutput(notes: ["Docker didn't answer — if Docker Desktop is still starting, rescan in a minute"],
+                              unavailable: "Docker isn't responding")
+        }
+        guard let info, info.succeeded else {
             return ScanOutput(notes: ["Docker isn't running — start Docker Desktop to see what's inside its disk image"],
                               unavailable: "Docker isn't running")
         }
 
         var items: [CleanupItem] = []
         var notes: [String] = []
-        let rows = Self.parseDF(await runner.output("docker", ["system", "df", "--format", "{{json .}}"]) ?? "")
+        let rows = Self.parseDF(await runner.output("docker", ["system", "df", "--format", "{{json .}}"], timeout: Self.listTimeout) ?? "")
         if rows.isEmpty { notes.append("Couldn't read docker system df") }
         for row in rows {
             items.append(CleanupItem(id: "\(section.rawValue):df:\(row.type)", section: section, title: row.type,
@@ -90,7 +102,7 @@ public struct DockerScanner: CleanupScanner {
                                          action: .command(executable: "docker", arguments: ["image", "prune", "-af"]),
                                          consequence: "Removes images that no container is using. Docker downloads them again the next time you need them."))
             }
-            notes.append("Docker is set to offer unused images only. Change this in Settings.")
+            notes.append(Self.reportOnlyNote)
         case .safe:
             items.append(builderPrune)
             items.append(CleanupItem(id: "\(section.rawValue):image-prune", section: section, title: "Dangling images",

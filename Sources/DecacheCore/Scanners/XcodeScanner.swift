@@ -18,7 +18,8 @@ public struct XcodeScanner: CleanupScanner {
         // (from info.plist) instead of "App-<hash>"; when two share a name, a short hash tells them apart.
         var derived: [(dir: URL, mtime: Date?, age: Int, name: String)] = []
         for dir in fs.childDirectories(context.paths.derivedData) {
-            let mtime = fs.modificationDate(dir)
+            // Newest of the folder and its direct children: a build changes those, not always the folder itself.
+            let mtime = fs.newestModificationDate(in: dir)
             let age = context.daysSince(mtime)
             guard age >= context.settings.derivedDataDays else { continue }
             derived.append((dir, mtime, age, Self.projectName(of: dir) ?? dir.lastPathComponent))
@@ -51,7 +52,7 @@ public struct XcodeScanner: CleanupScanner {
 
         // Simulators whose runtime is gone: offered only when there are some (a read-only listing tells).
         if context.runner.locate("xcrun") != nil {
-            let listing = await context.runner.output("xcrun", ["simctl", "list", "devices", "unavailable"]) ?? ""
+            let listing = await context.runner.output("xcrun", ["simctl", "list", "devices", "unavailable"], timeout: 60) ?? ""
             let dead = listing.split(whereSeparator: \.isNewline).filter { $0.contains("(unavailable") }.count
             if dead > 0 {
                 items.append(CleanupItem(id: "\(section.rawValue):simctl-delete-unavailable", section: section,

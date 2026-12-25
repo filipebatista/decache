@@ -113,8 +113,8 @@ public struct Executor: Sendable {
         let git = ctx.git
         // A detached worktree's commits would become unreachable: keep them on a backup branch.
         if w.branch == nil, let head = await git.headCommit(of: w.worktree) {
-            try await git.createBranch(w.backupBranchName, at: head, repository: w.repository)
-            notes.append("HEAD saved as branch \(w.backupBranchName)")
+            let name = try await git.createBranch(w.backupBranchName, at: head, repository: w.repository)
+            notes.append("HEAD saved as branch \(name)")
         }
         let outcome: ItemOutcome
         if useTrash {

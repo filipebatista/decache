@@ -27,6 +27,7 @@ public enum ItemPresentation {
     /// `nil` for items that are not removal candidates (kept, blocked, info).
     ///
     /// - Anything that can hold user state, or lose work, is `review`, whatever its age.
+    /// - `likelySafe` when a project folder that might use it could not be read.
     /// - Otherwise `safe` when idle for `safeIdleDays` or more, or when the scanner could not date it
     ///   (scanners only list candidates that already passed their own "unused" checks).
     /// - Otherwise `likelySafe`: regenerable, but used recently.
@@ -34,6 +35,7 @@ public enum ItemPresentation {
                                   safeIdleDays: Int = defaultSafeIdleDays) -> Confidence? {
         guard item.disposition == .remove else { return nil }
         if item.holdsUserState == true || item.risk == .dataLoss { return .review }
+        if item.usageUnverified == true { return .likelySafe }
         guard let last = item.lastUsed else { return .safe }
         return last.days(until: now) >= safeIdleDays ? .safe : .likelySafe
     }

@@ -12,6 +12,10 @@ public struct ProcessResult: Sendable, Hashable {
     }
 
     public var succeeded: Bool { status == 0 }
+
+    /// Exit status reported for a tool that was stopped because it took too long (as `timeout(1)` does).
+    public static let timedOutStatus: Int32 = 124
+    public var timedOut: Bool { status == Self.timedOutStatus }
     /// stdout split into non-empty lines.
     public var lines: [String] { stdout.split(whereSeparator: \.isNewline).map(String.init) }
 }
@@ -38,11 +42,25 @@ public protocol ProcessRunning: Sendable {
     /// Run a tool. `tool` is a name ("git") or an absolute path. Throws `ProcessError.notFound`
     /// when the tool is missing; a non-zero exit status is *not* an error (check `status`).
     func run(_ tool: String, _ arguments: [String], in directory: URL?) async throws -> ProcessResult
+    /// Like `run`, but stop the tool after `timeout` seconds and report `ProcessResult.timedOutStatus`.
+    /// Only for read-only queries: a cleanup command must never be stopped half-way.
+    func run(_ tool: String, _ arguments: [String], timeout: TimeInterval) async throws -> ProcessResult
 }
 
 extension ProcessRunning {
     public func run(_ tool: String, _ arguments: [String]) async throws -> ProcessResult {
         try await run(tool, arguments, in: nil)
+    }
+
+    /// Runners that can't stop a tool (test fakes) ignore the limit.
+    public func run(_ tool: String, _ arguments: [String], timeout: TimeInterval) async throws -> ProcessResult {
+        try await run(tool, arguments, in: nil)
+    }
+
+    /// `output` with a time limit, for read-only queries.
+    public func output(_ tool: String, _ arguments: [String], timeout: TimeInterval) async -> String? {
+        guard let r = try? await run(tool, arguments, timeout: timeout), r.succeeded else { return nil }
+        return r.stdout
     }
 
     /// Run and return stdout, or nil if the tool is missing or exits non-zero.
@@ -93,9 +111,32 @@ public struct SystemProcessRunner: ProcessRunning {
     }
 
     public func run(_ tool: String, _ arguments: [String], in directory: URL?) async throws -> ProcessResult {
+        try await launch(tool, arguments, in: directory, timeout: nil)
+    }
+
+    public func run(_ tool: String, _ arguments: [String], timeout: TimeInterval) async throws -> ProcessResult {
+        try await launch(tool, arguments, in: nil, timeout: timeout)
+    }
+
+    /// Resumes the continuation exactly once: with the result, or with a timeout, whichever comes first.
+    private final class Once: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<ProcessResult, any Error>?
+        init(_ continuation: CheckedContinuation<ProcessResult, any Error>) { self.continuation = continuation }
+        func resume(with result: Result<ProcessResult, any Error>) {
+            lock.lock()
+            let c = continuation
+            continuation = nil
+            lock.unlock()
+            c?.resume(with: result)
+        }
+    }
+
+    private func launch(_ tool: String, _ arguments: [String], in directory: URL?, timeout: TimeInterval?) async throws -> ProcessResult {
         guard let executable = locate(tool) else { throw ProcessError.notFound(tool) }
         let env = environment
-        return try await withCheckedThrowingContinuation { continuation in
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<ProcessResult, any Error>) in
+            let once = Once(continuation)
             DispatchQueue.global().async {
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: executable)
@@ -107,8 +148,21 @@ public struct SystemProcessRunner: ProcessRunning {
                 process.standardError = err
                 process.standardInput = FileHandle.nullDevice
                 do { try process.run() } catch {
-                    continuation.resume(throwing: ProcessError.notFound("\(tool): \(error.localizedDescription)"))
+                    once.resume(with: .failure(ProcessError.notFound("\(tool): \(error.localizedDescription)")))
                     return
+                }
+                if let timeout {
+                    // Answer even if a helper process the tool started keeps the pipes open.
+                    let pid = process.processIdentifier
+                    DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+                        guard process.isRunning else { return }
+                        process.terminate()
+                        once.resume(with: .success(ProcessResult(status: ProcessResult.timedOutStatus,
+                                                                 stderr: "no answer after \(Int(timeout)) s")))
+                        DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+                            if process.isRunning { kill(pid, SIGKILL) }
+                        }
+                    }
                 }
                 // Drain both pipes concurrently so a chatty tool can't dead-lock on a full pipe.
                 final class Box: @unchecked Sendable { var data = Data() }
@@ -123,10 +177,10 @@ public struct SystemProcessRunner: ProcessRunning {
                 group.wait()
                 let errData = errBox.data
                 process.waitUntilExit()
-                continuation.resume(returning: ProcessResult(
+                once.resume(with: .success(ProcessResult(
                     status: process.terminationStatus,
                     stdout: String(decoding: outData, as: UTF8.self),
-                    stderr: String(decoding: errData, as: UTF8.self)))
+                    stderr: String(decoding: errData, as: UTF8.self))))
             }
         }
     }

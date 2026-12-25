@@ -63,6 +63,9 @@ public struct Engine: Sendable {
         let denied = unreadableProjectRoots(context)
         guard !denied.isEmpty else { return output }
         var out = output
+        if section.judgesByProjectUse {
+            for i in out.items.indices { out.items[i].usageUnverified = true }
+        }
         let names = denied.map(\.lastPathComponent).joined(separator: ", ")
         let allDenied = context.projectRoots.count == denied.count
         if allDenied && output.items.isEmpty && output.unavailable == nil {

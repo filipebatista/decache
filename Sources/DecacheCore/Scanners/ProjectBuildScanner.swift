@@ -104,6 +104,8 @@ public struct ProjectBuildScanner: CleanupScanner {
                       !ProjectDiscovery.isLinkedWorktree(child, fileSystem: fs),
                       !otherCheckouts.contains(child.path) else { continue }
                 if outputNames.contains(name) {
+                    // Never offer a folder that has another checkout inside: it would go too.
+                    if otherCheckouts.contains(where: { $0.hasPrefix(child.path + "/") }) { continue }
                     if isOutput(name, siblings: siblings, includeBuilds: includeBuilds, includeSandboxes: includeSandboxes) {
                         found.append(child)
                     }

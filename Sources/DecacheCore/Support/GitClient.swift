@@ -108,10 +108,13 @@ public struct GitClient: Sendable {
         return p.isEmpty ? nil : URL(fileURLWithPath: p)
     }
 
-    /// Number of modified + untracked entries. Uses `--no-optional-locks` so it never touches the index.
-    public func uncommittedCount(in checkout: URL) async -> Int {
-        guard let r = try? await runner.run("git", ["--no-optional-locks", "-C", checkout.path, "status", "--porcelain"], in: nil),
-              r.succeeded else { return 0 }
+    /// Number of modified + untracked entries, or `nil` when git can't tell (never assume "clean" then).
+    /// Uses `--no-optional-locks` so it never touches the index, and asks for untracked files explicitly
+    /// because `status.showUntrackedFiles=no` would hide them.
+    public func uncommittedCount(in checkout: URL) async -> Int? {
+        guard let r = try? await runner.run("git", ["--no-optional-locks", "-C", checkout.path, "status", "--porcelain",
+                                                    "--untracked-files=normal"], in: nil),
+              r.succeeded else { return nil }
         return r.lines.count
     }
 
@@ -159,9 +162,19 @@ public struct GitClient: Sendable {
         _ = await git(repository, ["worktree", "unlock", worktree.path])
     }
 
-    /// Create (or move, with `-f`) a branch pointing at `commit`.
-    public func createBranch(_ name: String, at commit: String, repository: URL) async throws {
-        try await runner.check("git", ["-C", repository.path, "branch", "-f", name, commit])
+    /// Create a branch pointing at `commit` and return its name. An existing branch is never moved: if `name`
+    /// already points elsewhere, "name-2", "name-3"… is used, so an earlier backup stays reachable.
+    @discardableResult
+    public func createBranch(_ name: String, at commit: String, repository: URL) async throws -> String {
+        var candidate = name
+        var n = 2
+        while let r = await git(repository, ["rev-parse", "-q", "--verify", "refs/heads/\(candidate)"]), r.succeeded {
+            if r.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == commit { return candidate }
+            candidate = "\(name)-\(n)"
+            n += 1
+        }
+        try await runner.check("git", ["-C", repository.path, "branch", candidate, commit])
+        return candidate
     }
 
     /// Safe delete (`git branch -d`): git refuses unless the branch is merged.

@@ -39,7 +39,15 @@ public enum SectionID: String, Codable, CaseIterable, Hashable, Sendable {
     /// find (or don't find) says nothing about the disk.
     public var readsProjectFolders: Bool {
         switch self {
-        case .projectBuilds, .worktrees, .gradleVersions, .androidSDK: return true
+        case .projectBuilds, .worktrees, .gradleVersions, .androidSDK, .kotlinNative: return true
+        default: return false
+        }
+    }
+
+    /// Sections that offer what no project uses. A project folder that can't be read may still use it.
+    public var judgesByProjectUse: Bool {
+        switch self {
+        case .gradleVersions, .androidSDK, .kotlinNative: return true
         default: return false
         }
     }
@@ -117,7 +125,15 @@ public struct WorktreeRemoval: Codable, Hashable, Sendable {
     }
 
     /// Name of the safety branch created before removing a detached worktree.
-    public var backupBranchName: String { "backup/\(worktree.lastPathComponent)" }
+    /// The folder name is made a valid branch name ("my wip" → "my-wip"). When the name is taken by
+    /// another commit, `GitClient.createBranch` adds a number.
+    public var backupBranchName: String {
+        var name = String(worktree.lastPathComponent.map { $0.isLetter || $0.isNumber || "._-".contains($0) ? $0 : "-" })
+        while name.contains("..") { name = name.replacingOccurrences(of: "..", with: ".") }
+        while let c = name.first, ".-".contains(c) { name.removeFirst() }
+        while name.hasSuffix(".") || name.hasSuffix(".lock") { name.removeLast(name.hasSuffix(".") ? 1 : 5) }
+        return "backup/\(name.isEmpty ? "worktree" : name)"
+    }
 }
 
 /// One row in the results: a candidate, a kept item, or information.
@@ -145,6 +161,9 @@ public struct CleanupItem: Identifiable, Codable, Hashable, Sendable {
     /// True when the item can hold the user's own state (emulator data, volumes, editor extensions).
     /// Such an item is never rated better than "review first", whatever its age.
     public var holdsUserState: Bool?
+    /// True when "no project uses it" could not be fully checked (a project folder was unreadable).
+    /// Such an item is never rated better than "likely safe", so it is not ticked for the user.
+    public var usageUnverified: Bool?
 
     public init(id: String? = nil, section: SectionID, title: String, detail: String, bytes: Int64 = 0,
                 disposition: Disposition, risk: Risk = .none, action: ItemAction? = nil,

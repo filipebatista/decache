@@ -136,7 +136,20 @@ if !json {
     print("\(c("1", "decache")) — \(mode)\(trashMode ? " · " + c("32", "to Trash") : "")   free now: \(ByteFormat.string(freeBefore))")
 }
 
-let report = await engine.scan(context, sections: sections)
+var report = await engine.scan(context, sections: sections)
+if settings.dockerMode == .reportOnly {
+    // The app offers "Unused images" as an unticked row to review. There is no review here and --apply removes
+    // every candidate, so without --docker or --docker-all Docker is only reported.
+    for si in report.sections.indices where report.sections[si].section == .docker {
+        for ii in report.sections[si].items.indices where report.sections[si].items[ii].disposition == .remove {
+            report.sections[si].items[ii].disposition = .info
+            report.sections[si].items[ii].action = nil
+        }
+        report.sections[si].notes = report.sections[si].notes.map {
+            $0 == DockerScanner.reportOnlyNote ? "Docker is only reported. Add --docker or --docker-all to clean it." : $0
+        }
+    }
+}
 if report.gradleDaemonsRunning && !json {
     print(c("33", "  Gradle/Kotlin daemons are running — Gradle cache items are listed but blocked. Close the IDE first."))
 }
