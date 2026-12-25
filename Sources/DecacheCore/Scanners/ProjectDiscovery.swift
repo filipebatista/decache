@@ -174,6 +174,21 @@ enum ProjectDiscovery {
         return context.fileSystem.modificationDate(checkout)
     }
 
+    /// The checkout `path` belongs to: the closest repository or linked worktree above it, or else the
+    /// top-level folder in a project root. Submodules belong to the checkout around them.
+    static func checkout(containing path: URL, _ context: ScanContext) -> URL? {
+        let fs = context.fileSystem
+        let roots = Set(roots(context).map(\.path))
+        var dir = canonical(path).deletingLastPathComponent()
+        while dir.path != "/" {
+            if fs.isDirectory(dir.appendingPathComponent(".git")) || isLinkedWorktree(dir, fileSystem: fs) { return dir }
+            let parent = dir.deletingLastPathComponent()
+            if roots.contains(parent.path) { return dir }
+            dir = parent
+        }
+        return nil
+    }
+
     // MARK: Display
 
     /// Path relative to the deepest root containing it ("app/shared/build"); otherwise `~/…` or absolute.

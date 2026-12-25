@@ -79,6 +79,17 @@ public enum QuickClean {
     /// Items Quick Clean may remove without review: candidates rated Safe with no risk at all
     /// (pure caches and build output). Never rebuild-cost, data-loss, blocked, kept or info items.
     public static func items(from items: [CleanupItem], now: Date) -> [CleanupItem] {
-        items.filter { Selection.isPreselected($0, now: now) && $0.risk == .none }
+        items.filter { Selection.isPreselected($0, now: now) && $0.risk == .none && isCache($0) }
+    }
+
+    /// A worktree is a checkout, not a cache: it can hold ignored files such as `.env`. Commands do more than
+    /// clear a cache (`brew cleanup` removes old versions, `simctl delete` whole simulators), except Docker's
+    /// prunes, which are only rated no-risk for the build cache and untagged images.
+    static func isCache(_ item: CleanupItem) -> Bool {
+        switch item.action {
+        case .deletePath?: return item.section != .worktrees
+        case .command?: return item.section == .docker
+        case .removeWorktree?, nil: return false
+        }
     }
 }

@@ -59,8 +59,8 @@ struct MenuBarTests {
         await model.scan()
 
         let titles = Set(model.quickCleanItems.map(\.title))
-        #expect(titles == ["app/build", "lib/build", "npm cache"])
-        // Excluded: caches 8.0 (rebuild cost), app-wt (data loss), gradle-7.0 (blocked), Volumes (info), kept.
+        #expect(titles == ["app/build", "lib/build"])
+        // Excluded: npm cache (a command), caches 8.0 (rebuild cost), app-wt (data loss), gradle-7.0 (blocked), Volumes (info), kept.
         let status = model.menuBarStatus(now: fx.clock.now)
         #expect(status.canQuickClean)
         #expect(status.quickCleanBytes == model.quickCleanItems.reduce(0) { $0 + $1.bytes })
@@ -69,7 +69,7 @@ struct MenuBarTests {
         let summary = try #require(model.quickCleanSummary(now: fx.clock.now))
         #expect(summary.title == "Delete \(ByteFormat.string(summary.totalBytes)) of caches and build output?")
         model.settings.deletionMode = .trash
-        #expect(model.quickCleanSummary(now: fx.clock.now)?.kind == .mixed)   // npm stays permanent
+        #expect(model.quickCleanSummary(now: fx.clock.now)?.kind == .trash)
         model.settings.deletionMode = .delete
 
         // A stale scan disables Quick Clean.
@@ -80,7 +80,7 @@ struct MenuBarTests {
         await model.quickClean()
         #expect(model.phase == .done)
         #expect(model.lastRunWasQuickClean)
-        #expect(model.summary?.results.count == 3)
+        #expect(model.summary?.results.count == 2)
         #expect(!home.exists("Projects/app/build"))
         #expect(home.exists("Projects/app-wt"))
         #expect(home.exists(".gradle/caches/8.0"))

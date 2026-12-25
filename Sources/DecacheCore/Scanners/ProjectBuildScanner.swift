@@ -52,6 +52,17 @@ public struct ProjectBuildScanner: CleanupScanner {
         return ScanOutput(items: items)
     }
 
+    /// The project may have been worked on since the scan.
+    public func revalidate(_ item: CleanupItem, in context: ScanContext) async -> Revalidation {
+        guard let path = item.path else { return .ok }
+        guard context.fileSystem.exists(path) else { return .gone }
+        let settings = context.settings
+        let allowedWhenActive = path.lastPathComponent == ".intellijPlatform" ? settings.sandboxes : settings.allBuilds
+        guard !allowedWhenActive, let checkout = ProjectDiscovery.checkout(containing: path, context) else { return .ok }
+        let idle = context.daysSince(await ProjectDiscovery.lastActivity(of: checkout, context))
+        return idle < settings.projectIdleDays ? .changed("the project is active again") : .ok
+    }
+
     // MARK: Folder rules
 
     /// Names never descended into. `Pods` is CocoaPods' checkout of third-party code.

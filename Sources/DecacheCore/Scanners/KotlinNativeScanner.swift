@@ -6,6 +6,8 @@ import Foundation
 public struct KotlinNativeScanner: CleanupScanner {
     public let section: SectionID = .kotlinNative
 
+    public let rescansBeforeRemoval = true
+
     public init() {}
 
     static let prefix = "kotlin-native-prebuilt-"

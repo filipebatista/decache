@@ -5,6 +5,8 @@ import Foundation
 public struct GradleVersionScanner: CleanupScanner {
     public let section: SectionID = .gradleVersions
 
+    public let rescansBeforeRemoval = true
+
     public init() {}
 
     /// Folders not descended into while looking for wrapper files.

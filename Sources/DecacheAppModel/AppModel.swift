@@ -83,6 +83,9 @@ public final class AppModel {
     /// When the results on screen were scanned. `state.lastScanDate` is no substitute: a weekly scan that runs
     /// while results are open refreshes that date, but not the results.
     @ObservationIgnored private var resultsDate: Date?
+    /// The results on screen are too old to clean from; the UI asks for a new scan. Kept up to date by
+    /// `refreshFreeSpace()`, which the app calls every minute, and checked again when a cleanup is asked for.
+    public private(set) var resultsExpired = false
     @ObservationIgnored private var freeSpaceBeforeRun: Int64?
     @ObservationIgnored private var runSettings = Settings()
 
@@ -156,7 +159,7 @@ public final class AppModel {
 
     public var isLowOnSpace: Bool { FreeSpaceText.isLow(freeSpace, thresholdGB: storedSettings.lowSpaceWarningGB) }
 
-    public var canClean: Bool { phase == .reviewing && !selectedItems.isEmpty && !needsWelcome }
+    public var canClean: Bool { phase == .reviewing && !selectedItems.isEmpty && !needsWelcome && !resultsExpired }
 
     // MARK: First-run welcome
 
@@ -265,6 +268,7 @@ public final class AppModel {
     private func finishScan(_ report: ScanReport) {
         self.report = report
         resultsDate = environment.now()
+        resultsExpired = false
         sections = report.sections
         for s in report.sections where !arrivedSections.contains(s.section) {
             selection.addDefaults(for: s.items, now: environment.now())
@@ -288,6 +292,7 @@ public final class AppModel {
     // MARK: Cleaning
 
     public func requestClean() {
+        refreshResultsAge()
         guard canClean else { return }
         phase = .confirming
     }
@@ -307,7 +312,8 @@ public final class AppModel {
     }
 
     private func beginInlineDelete(_ item: CleanupItem) -> Int? {
-        guard phase == .reviewing, !needsWelcome, Selection.isSelectable(item),
+        refreshResultsAge()
+        guard phase == .reviewing, !needsWelcome, !resultsExpired, Selection.isSelectable(item),
               allItems.contains(where: { $0.id == item.id }),
               ItemPresentation.isPermanent(item, settings: storedSettings) else { return nil }
         return beginRun([item], quick: false)
@@ -419,12 +425,17 @@ public final class AppModel {
 
     // MARK: Quick Clean (menu bar)
 
-    /// A scan younger than this enables Quick Clean.
-    public static let quickCleanMaxScanAge: TimeInterval = 24 * 3600
+    /// Results older than this can't be cleaned, from the window or with Quick Clean.
+    public static let maxScanAge: TimeInterval = 24 * 3600
+
+    private func refreshResultsAge() {
+        let expired = report != nil && !hasRecentScan(now: environment.now())
+        if resultsExpired != expired { resultsExpired = expired }
+    }
 
     public func hasRecentScan(now: Date) -> Bool {
         guard report != nil, let last = resultsDate else { return false }
-        return now.timeIntervalSince(last) < Self.quickCleanMaxScanAge
+        return now.timeIntervalSince(last) < Self.maxScanAge
     }
 
     /// No-risk candidates of the current results (caches, build output). Empty unless reviewing.
@@ -488,6 +499,7 @@ public final class AppModel {
     // MARK: Free space, weekly scan, menu bar
 
     public func refreshFreeSpace() {
+        refreshResultsAge()
         if let value = environment.services.freeSpace() { freeSpace = value }
     }
 

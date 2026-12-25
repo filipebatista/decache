@@ -52,12 +52,13 @@ public struct Executor: Sendable {
         var results: [ItemResult] = []
         var freed: Int64 = 0, trashed: Int64 = 0
         var cancelled = false
+        var rescans: [SectionID: [CleanupItem]] = [:]
         let runnable = items.filter { $0.disposition == .remove && $0.action != nil }
 
         for (index, item) in runnable.enumerated() {
             if Task.isCancelled { cancelled = true; break }
             onEvent?(.started(item, index: index, total: runnable.count))
-            let result = await perform(item, context)
+            let result = await perform(item, context, rescans: &rescans)
             switch result.outcome {
             case .deleted, .ran: freed += item.bytes
             case .trashed: trashed += item.bytes
@@ -69,7 +70,21 @@ public struct Executor: Sendable {
         return ExecutionSummary(results: results, freedBytes: freed, trashedBytes: trashed, wasCancelled: cancelled)
     }
 
-    func perform(_ item: CleanupItem, _ ctx: ScanContext) async -> ItemResult {
+    /// Why an item found by the last scan should stay after all, judged by a new scan of its section.
+    private func reasonToKeep(_ item: CleanupItem, scanner: any CleanupScanner, _ ctx: ScanContext,
+                              rescans: inout [SectionID: [CleanupItem]]) async -> String? {
+        guard scanner.rescansBeforeRemoval else { return nil }
+        // A folder that became unreadable since the scan may hold the project that uses this item.
+        if item.usageUnverified != true, !Engine.unreadableProjectRoots(ctx).isEmpty {
+            return "a project folder can't be read"
+        }
+        if rescans[item.section] == nil { rescans[item.section] = await scanner.scan(ctx).items }
+        let match = rescans[item.section]?.first { $0.id == item.id }
+        return match?.disposition == .remove ? nil : match?.detail ?? "it is no longer offered for removal"
+    }
+
+    func perform(_ item: CleanupItem, _ ctx: ScanContext,
+                 rescans: inout [SectionID: [CleanupItem]]) async -> ItemResult {
         guard let action = item.action else { return ItemResult(item: item, outcome: .skipped("nothing to do"), notes: []) }
         let scanner = engine.scanner(for: item.section)
         if let scanner {
@@ -77,6 +92,9 @@ public struct Executor: Sendable {
             case .ok: break
             case .gone: return ItemResult(item: item, outcome: .skipped("already gone"), notes: [])
             case .changed(let why): return ItemResult(item: item, outcome: .skipped("changed since the scan: \(why)"), notes: [])
+            }
+            if let why = await reasonToKeep(item, scanner: scanner, ctx, rescans: &rescans) {
+                return ItemResult(item: item, outcome: .skipped("changed since the scan: \(why)"), notes: [])
             }
         }
         if item.section.needsGradleIdle, await Engine.gradleDaemonsRunning(ctx.runner) {

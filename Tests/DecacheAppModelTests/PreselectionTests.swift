@@ -69,3 +69,49 @@ struct QuickCleanFreshnessTests {
         #expect(fx.model().needsWelcome)
     }
 }
+
+@Suite("What Quick Clean leaves alone, and old results")
+struct QuickCleanScopeTests {
+    let now = Date(timeIntervalSince1970: 1_750_000_000)
+
+    func command(_ section: SectionID, _ title: String) -> CleanupItem {
+        CleanupItem(section: section, title: title, detail: "", bytes: 10, disposition: .remove,
+                    action: .command(executable: "tool", arguments: []))
+    }
+
+    @Test func onlyCachesAndBuildOutput() {
+        let worktree = URL(fileURLWithPath: "/Users/x/Projects/app/.worktrees/feat")
+        let removal = WorktreeRemoval(repository: URL(fileURLWithPath: "/Users/x/Projects/app"), worktree: worktree,
+                                      branch: "feat", locked: false, needsForce: false)
+        let items = [
+            CleanupItem(section: .worktrees, title: "worktree", detail: "", bytes: 10, disposition: .remove,
+                        action: .removeWorktree(removal), path: worktree),
+            command(.worktrees, "git worktree prune"),
+            command(.packageCaches, "brew cleanup"),
+            command(.xcode, "simctl delete unavailable"),
+            command(.docker, "docker builder prune"),
+            CleanupItem.removal(.projectBuilds, path: URL(fileURLWithPath: "/Users/x/Projects/app/build"), detail: ""),
+        ]
+        #expect(QuickClean.items(from: items, now: now).map(\.title) == ["docker builder prune", "build"])
+    }
+
+    @Test @MainActor func resultsOlderThanADayNeedANewScan() async throws {
+        let home = TempHome()
+        let fx = Fixture(scanners: Sample.scanners(home), home: home)
+        let model = fx.model()
+        await model.scan()
+        #expect(model.canClean && !model.resultsExpired)
+
+        fx.clock.advance(hours: 25)
+        model.requestClean()                        // checked on request, even before the minute timer fires
+        #expect(model.phase == .reviewing && model.resultsExpired && !model.canClean)
+        await model.deleteNowAndWait(try #require(model.allItems.first { $0.title == "app/build" }))
+        #expect(home.exists("Projects/app/build"))
+
+        await model.scan()
+        #expect(!model.resultsExpired && model.canClean)
+        fx.clock.advance(hours: 25)
+        model.refreshFreeSpace()
+        #expect(model.resultsExpired)
+    }
+}

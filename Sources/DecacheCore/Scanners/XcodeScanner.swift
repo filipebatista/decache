@@ -68,6 +68,15 @@ public struct XcodeScanner: CleanupScanner {
         return ScanOutput(items: items, notes: notes)
     }
 
+    /// Xcode may have built the project again since the scan.
+    public func revalidate(_ item: CleanupItem, in context: ScanContext) async -> Revalidation {
+        guard case .deletePath(let url)? = item.action else { return .ok }
+        guard context.fileSystem.exists(url) else { return .gone }
+        guard url.deletingLastPathComponent().path == context.paths.derivedData.path else { return .ok }
+        let age = context.daysSince(context.fileSystem.newestModificationDate(in: url))
+        return age < context.settings.derivedDataDays ? .changed("Xcode used it again") : .ok
+    }
+
     /// The project a DerivedData folder belongs to: the name of `WorkspacePath` in its `info.plist`
     /// ("/Users/me/App/App.xcworkspace" → "App"). `nil` when the file is missing or unreadable.
     static func projectName(of derivedDataFolder: URL) -> String? {

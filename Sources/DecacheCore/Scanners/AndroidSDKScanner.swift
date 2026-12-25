@@ -10,6 +10,8 @@ import Foundation
 public struct AndroidSDKScanner: CleanupScanner {
     public let section: SectionID = .androidSDK
 
+    public let rescansBeforeRemoval = true
+
     public init() {}
 
     /// Kept even when no project names them (the plugin's defaults).

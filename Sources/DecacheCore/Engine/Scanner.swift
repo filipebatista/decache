@@ -53,6 +53,10 @@ public protocol CleanupScanner: Sendable {
     /// Items with a `path` and `bytes == 0` are measured by the engine afterwards.
     func scan(_ context: ScanContext) async -> ScanOutput
 
+    /// True when only a new scan can tell whether an item is still unused, because that depends on what the
+    /// projects name. The executor then scans the section again (once per run) before removing its items.
+    var rescansBeforeRemoval: Bool { get }
+
     /// Re-check an item right before it is removed; the scan may be minutes old.
     func revalidate(_ item: CleanupItem, in context: ScanContext) async -> Revalidation
 
@@ -61,6 +65,8 @@ public protocol CleanupScanner: Sendable {
 }
 
 extension CleanupScanner {
+    public var rescansBeforeRemoval: Bool { false }
+
     public func revalidate(_ item: CleanupItem, in context: ScanContext) async -> Revalidation {
         switch item.action {
         case .deletePath(let url)?:

@@ -25,6 +25,12 @@ struct BannerStack: View {
                     Button("Open Privacy Settings") { SystemActions.openFullDiskAccessSettings() }
                 }
             }
+            if model.resultsExpired && model.phase == .reviewing {
+                Banner(systemImage: "clock.arrow.circlepath", tint: .orange,
+                       text: "These results are more than a day old. Scan again before cleaning.") {
+                    Button("Rescan") { model.startScan() }
+                }
+            }
             if model.gradleDaemonsBlocking && model.phase == .reviewing {
                 Banner(systemImage: "lock.fill", tint: .gray,
                        text: "A Gradle or Kotlin daemon is running, so Gradle caches are blocked (\(ByteFormat.string(model.blockedBytes))).") {

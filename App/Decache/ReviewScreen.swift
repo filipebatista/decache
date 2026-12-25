@@ -394,7 +394,7 @@ struct ReviewRow: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.red)
-                    .disabled(model.phase != .reviewing)
+                    .disabled(model.phase != .reviewing || model.resultsExpired)
                     Button("Cancel", action: toggleExpanded)
                 }
             }

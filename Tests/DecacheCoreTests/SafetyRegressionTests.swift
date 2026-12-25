@@ -229,4 +229,65 @@ struct SafetyRegressionTests {
         #expect(!r.succeeded)
         #expect(Date().timeIntervalSince(start) < 10)
     }
+
+    // MARK: Used again since the scan
+
+    func outcome(_ scanner: any CleanupScanner, _ item: CleanupItem, _ ctx: ScanContext) async -> ItemOutcome? {
+        await Executor(engine: Engine(scanners: [scanner])).execute([item], context: ctx).results.first?.outcome
+    }
+
+    @Test func aGradleVersionAProjectStartedUsingIsKept() async throws {
+        let home = TempHome()
+        let runner = FakeProcessRunner()
+        let wrapper = "Projects/app/gradle/wrapper/gradle-wrapper.properties"
+        home.file(wrapper, contents: "distributionUrl=https://x/gradle-8.9-bin.zip")
+        for v in ["8.4", "8.5"] { home.dir(".gradle/caches/\(v)", kb: 4) }
+        let scanner = GradleVersionScanner()
+        let ctx = home.context(runner: runner)
+        let items = await scanner.scan(ctx).items.filter { $0.disposition == .remove }
+        #expect(items.count == 2)
+
+        home.file(wrapper, contents: "distributionUrl=https://x/gradle-8.5-bin.zip")
+        let summary = await Executor(engine: Engine(scanners: [scanner])).execute(items, context: ctx)
+        #expect(summary.results.map(\.outcome) == [.deleted, .skipped("changed since the scan: kept · in use by a project")])
+        #expect(home.exists(".gradle/caches/8.5") && !home.exists(".gradle/caches/8.4"))
+    }
+
+    @Test(arguments: [true, false]) func buildOutputOfAProjectThatBecameActiveIsKept(isRepository: Bool) async throws {
+        let home = TempHome()
+        if isRepository {
+            let repo = GitFixture.makeRepo(home.at("Projects/app"), files: ["settings.gradle": ""], commitDate: ago(home, 60))
+            home.dir("Projects/app/build", kb: 4)
+            GitFixture.ageIndex(repo, to: ago(home, 60))
+        } else {
+            home.file("Projects/app/settings.gradle", contents: "")
+            home.dir("Projects/app/build", kb: 4)
+            home.age("Projects/app", days: 60)
+        }
+        let scanner = ProjectBuildScanner()
+        let ctx = home.context()
+        let item = try #require(await scanner.scan(ctx).items.first { $0.title == "app/build" })
+        #expect(await scanner.revalidate(item, in: ctx) == .ok)
+
+        if isRepository { GitFixture.commitFile(home.at("Projects/app"), "new.txt", date: home.now) }
+        else { home.age("Projects/app", days: 0) }
+        #expect(await outcome(scanner, item, ctx) == .skipped("changed since the scan: the project is active again"))
+        #expect(home.exists("Projects/app/build"))
+
+        var all = Settings(); all.allBuilds = true      // the user asked for active projects too
+        #expect(await scanner.revalidate(item, in: home.context(all)) == .ok)
+    }
+
+    @Test func derivedDataBuiltAgainIsKept() async throws {
+        let home = TempHome()
+        let folder = "Library/Developer/Xcode/DerivedData/App-abc"
+        home.dir(folder, kb: 4, daysOld: 40)
+        let scanner = XcodeScanner()
+        let ctx = home.context(runner: FakeProcessRunner())
+        let item = try #require(await scanner.scan(ctx).items.first { $0.disposition == .remove })
+        #expect(await scanner.revalidate(item, in: ctx) == .ok)
+        home.file(folder + "/Build", kb: 1)
+        #expect(await outcome(scanner, item, ctx) == .skipped("changed since the scan: Xcode used it again"))
+        #expect(home.exists(folder))
+    }
 }
